@@ -1,0 +1,63 @@
+# Environment Variables & Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.jks
+google-services.json
+firebase-adminsdk-*.json
+
+# Python / FastAPI / Pytest / Ruff / Mypy
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+env/
+*.egg-info/
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# Java 21 / Spring Boot / Maven / Gradle
+target/
+!.mvn/wrapper/maven-wrapper.jar
+.gradle/
+build/
+!gradle/wrapper/gradle-wrapper.jar
+*.jar
+*.war
+hs_err_pid*
+
+# React Native / Expo / Node.js
+node_modules/
+.expo/
+.expo-shared/
+web-build/
+npm-debug.*
+yarn-debug.*
+yarn-error.*
+*.apk
+*.aab
+
+# Docker & Local Data
+postgres-data/
+kafka-data/
+*.db
+*.sqlite
+*.sqlite3
+
+# IDEs & Linux OS
+.vscode/
+.idea/
+*.iml
+*.swp
+*~
+.directory
+.Trash-*
+*.log
+logs/

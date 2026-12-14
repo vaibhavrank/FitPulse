@@ -1,0 +1,48 @@
+# FitQuest Polyglot Event-Driven System Specification
+
+## 1. Bounded Contexts & Service Inventory
+
+| Service | Tech Stack | Port | Database Schema / Ownership | Responsibilities |
+| :--- | :--- | :--- | :--- | :--- |
+| **`ingestion-service`** | Python 3.11+, FastAPI, SQLAlchemy, Confluent Kafka | `8000` | `ingestion` schema (`raw_activities`, `outbox_events`, `device_tokens`) | Mobile REST ingestion, offline batch sync, JWT auth, Outbox event publishing. |
+| **`scoring-service`** | Java 21, Spring Boot 3.3+, Spring Data JPA, Spring Kafka | `8080` | `scoring` schema (`processed_events`, `squad_leaderboards`, `squad_member_stats`, `territories`) | Event consumption, XP/streak engine, leaderboard CQRS read APIs, DLT replay, FCM notifications. |
+| **`kafka`** | Apache Kafka 3.7+ (KRaft Mode, No ZooKeeper) | `9092` (host) / `29092` (internal) | N/A | Event backbone (`fitquest.activities`, `fitquest.territories`, `.DLT` topics). |
+| **`postgres`** | PostgreSQL 16 | `5432` | Single instance, logically isolated schemas (`ingestion`, `scoring`) | Durable relational persistence. |
+
+## 2. Kafka Topic Topology
+- **`fitquest.activities`**
+  - Partitions: `3` | Replication Factor: `1` (local)
+  - Partition Key: `squad_id` (UUID string)
+  - Events carried: `ActivityCompletedEvent`
+- **`fitquest.activities.DLT`**
+  - Partitions: `1` | Replication Factor: `1`
+  - Purpose: Dead Letter Topic for exhausted retries / deserialization failures.
+- **`fitquest.territories`**
+  - Partitions: `3` | Replication Factor: `1`
+  - Partition Key: `squad_id` (UUID string)
+  - Events carried: `TerritoryClaimedEvent`
+- **`fitquest.territories.DLT`**
+  - Partitions: `1` | Replication Factor: `1`
+
+## 3. Canonical Event Envelope & Headers
+Every Kafka message emitted onto the bus must include:
+- **Kafka Record Headers:**
+  - `event_id`: UUIDv4 string
+  - `event_type`: `activity.completed` | `territory.claimed`
+  - `schema_version`: `1.0.0`
+  - `trace_id`: W3C / UUID trace identifier
+  - `occurred_at`: ISO-8601 UTC timestamp
+- **Payload Contracts:** Defined strictly in `docs/events.md` and `contracts/schemas/`.
+
+## 4. API Surface Overview
+### FastAPI (`ingestion-service` - Port `8000`)
+- `POST /api/v1/activities/complete` — Real-time single activity completion.
+- `POST /api/v1/activities/sync` — Offline mobile batched GPS route sync.
+- `POST /api/v1/devices/register` — Register Android FCM device token.
+- `GET /health` — Service & Kafka producer liveness probe.
+
+### Spring Boot (`scoring-service` - Port `8080`)
+- `GET /api/v1/leaderboards/{squadId}` — Ranked member stats & total squad XP.
+- `GET /api/v1/challenges/{squadId}/progress` — Active squad challenge progress & streaks.
+- `POST /api/v1/admin/dlt/replay` — Operator endpoint to replay remediated DLT records.
+- `GET /actuator/health` — Spring Boot liveness/readiness probe.

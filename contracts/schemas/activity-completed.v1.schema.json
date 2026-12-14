@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fitquest.dev/schemas/activity-completed.v1.schema.json",
+  "title": "ActivityCompletedEvent",
+  "description": "Emitted when a user completes a physical activity session.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "event_id",
+    "schema_version",
+    "occurred_at",
+    "user_id",
+    "squad_id",
+    "activity_type",
+    "distance_meters",
+    "duration_seconds",
+    "xp_earned"
+  ],
+  "properties": {
+    "event_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "schema_version": {
+      "type": "string",
+      "const": "1.0.0"
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "user_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "squad_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "activity_type": {
+      "type": "string",
+      "enum": ["RUN", "WALK", "CYCLING", "HIIT"]
+    },
+    "distance_meters": {
+      "type": "number",
+      "minimum": 0
+    },
+    "duration_seconds": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "xp_earned": {
+      "type": "integer",
+      "minimum": 0
+    }
+  }
+}

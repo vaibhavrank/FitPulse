@@ -1,0 +1,198 @@
+"""API tests for activity ingestion and health endpoints."""
+
+import uuid
+
+from confluent_kafka import KafkaException
+from fastapi.testclient import TestClient
+from sqlalchemy import select
+from sqlalchemy.orm import Session, sessionmaker
+
+from app.config import Settings
+from app.main import create_app
+from app.models import OutboxEvent, OutboxStatus, RawActivity
+from app.producer import KafkaProducerWrapper
+from tests.conftest import InMemoryKafkaProducer
+
+
+def _build_test_client(
+    session_factory: sessionmaker[Session],
+    fake_producer: InMemoryKafkaProducer,
+    *,
+    poll_interval_seconds: float = 60.0,
+) -> TestClient:
+    settings = Settings(
+        _env_file=None,  # type: ignore[call-arg]
+        outbox_poll_interval_seconds=poll_interval_seconds,
+    )
+    app = create_app(
+        settings=settings,
+        producer=KafkaProducerWrapper(settings=settings, producer=fake_producer),
+        session_factory=session_factory,
+    )
+    return TestClient(app)
+
+
+def test_complete_activity_persists_raw_and_outbox_with_generated_headers(
+    sqlite_session_factory: sessionmaker[Session],
+    fake_kafka_producer: InMemoryKafkaProducer,
+) -> None:
+    user_id = str(uuid.uuid4())
+    squad_id = str(uuid.uuid4())
+    payload = {
+        "user_id": user_id,
+        "squad_id": squad_id,
+        "activity_type": "RUN",
+        "distance_meters": 5240.5,
+        "duration_seconds": 1680,
+        "xp_earned": 524,
+        "occurred_at": "2026-12-15T00:00:00Z",
+    }
+
+    with _build_test_client(sqlite_session_factory, fake_kafka_producer) as client:
+        response = client.post("/api/v1/activities/complete", json=payload)
+
+    assert response.status_code == 202
+    body = response.json()
+    assert body["status"] == "accepted"
+    uuid.UUID(body["activity_id"])
+    uuid.UUID(body["event_id"])
+    uuid.UUID(body["trace_id"])
+    uuid.UUID(body["correlation_id"])
+    assert response.headers["X-Trace-Id"] == body["trace_id"]
+    assert response.headers["X-Correlation-Id"] == body["correlation_id"]
+
+    with sqlite_session_factory() as session:
+        raw = session.scalar(
+            select(RawActivity).where(
+                RawActivity.event_id == uuid.UUID(body["event_id"])
+            )
+        )
+        outbox = session.scalar(
+            select(OutboxEvent).where(
+                OutboxEvent.aggregate_id == uuid.UUID(body["activity_id"])
+            )
+        )
+        assert raw is not None
+        assert str(raw.user_id) == user_id
+        assert str(raw.squad_id) == squad_id
+        assert raw.trace_id == body["trace_id"]
+        assert raw.correlation_id == body["correlation_id"]
+
+        assert outbox is not None
+        assert outbox.topic == "fitquest.activities"
+        assert outbox.partition_key == squad_id
+        assert outbox.event_type == "activity.completed"
+        assert outbox.payload["schema_version"] == "1.0.0"
+        assert outbox.payload["event_id"] == body["event_id"]
+        assert outbox.headers["trace_id"] == body["trace_id"]
+        assert outbox.headers["correlation_id"] == body["correlation_id"]
+        assert outbox.headers["event_id"] == body["event_id"]
+        assert outbox.status in {OutboxStatus.PENDING, OutboxStatus.PUBLISHED}
+
+
+def test_complete_activity_propagates_incoming_trace_headers(
+    sqlite_session_factory: sessionmaker[Session],
+    fake_kafka_producer: InMemoryKafkaProducer,
+) -> None:
+    payload = {
+        "user_id": str(uuid.uuid4()),
+        "squad_id": str(uuid.uuid4()),
+        "activity_type": "CYCLING",
+        "distance_meters": 12000.0,
+        "duration_seconds": 1800,
+        "xp_earned": 900,
+        "occurred_at": "2026-12-15T01:15:00+05:30",
+    }
+    headers = {
+        "X-Trace-Id": "trace-upstream-001",
+        "X-Correlation-Id": "corr-upstream-002",
+    }
+
+    with _build_test_client(sqlite_session_factory, fake_kafka_producer) as client:
+        response = client.post(
+            "/api/v1/activities/complete",
+            json=payload,
+            headers=headers,
+        )
+
+    assert response.status_code == 202
+    body = response.json()
+    assert body["trace_id"] == "trace-upstream-001"
+    assert body["correlation_id"] == "corr-upstream-002"
+    assert response.headers["X-Trace-Id"] == "trace-upstream-001"
+    assert response.headers["X-Correlation-Id"] == "corr-upstream-002"
+
+
+def test_complete_activity_rejects_invalid_pydantic_payloads(
+    sqlite_session_factory: sessionmaker[Session],
+    fake_kafka_producer: InMemoryKafkaProducer,
+) -> None:
+    invalid_cases = [
+        {
+            "user_id": "not-a-uuid",
+            "squad_id": str(uuid.uuid4()),
+            "activity_type": "RUN",
+            "distance_meters": 100.0,
+            "duration_seconds": 60,
+            "xp_earned": 10,
+            "occurred_at": "2026-12-15T00:00:00Z",
+        },
+        {
+            "user_id": str(uuid.uuid4()),
+            "squad_id": str(uuid.uuid4()),
+            "activity_type": "SWIM",
+            "distance_meters": 100.0,
+            "duration_seconds": 60,
+            "xp_earned": 10,
+            "occurred_at": "2026-12-15T00:00:00Z",
+        },
+        {
+            "user_id": str(uuid.uuid4()),
+            "squad_id": str(uuid.uuid4()),
+            "activity_type": "HIIT",
+            "distance_meters": -5.0,
+            "duration_seconds": 0,
+            "xp_earned": -1,
+            "occurred_at": "2026-12-15T00:00:00Z",
+        },
+    ]
+
+    with _build_test_client(sqlite_session_factory, fake_kafka_producer) as client:
+        for bad_payload in invalid_cases:
+            response = client.post("/api/v1/activities/complete", json=bad_payload)
+            assert response.status_code == 422
+
+    with sqlite_session_factory() as session:
+        assert list(session.scalars(select(RawActivity))) == []
+        assert list(session.scalars(select(OutboxEvent))) == []
+
+
+def test_health_endpoint_reports_ok_and_degraded(
+    sqlite_session_factory: sessionmaker[Session],
+    fake_kafka_producer: InMemoryKafkaProducer,
+) -> None:
+    with _build_test_client(sqlite_session_factory, fake_kafka_producer) as client:
+        ok_response = client.get("/health")
+        assert ok_response.status_code == 200
+        assert ok_response.json() == {
+            "status": "ok",
+            "service": "ingestion-fastapi",
+            "checks": {
+                "postgres": "up",
+                "kafka": "up",
+                "outbox_worker": "running",
+            },
+        }
+
+        fake_kafka_producer.fail_with = KafkaException("broker unreachable")
+        degraded_response = client.get("/health")
+        assert degraded_response.status_code == 503
+        assert degraded_response.json() == {
+            "status": "degraded",
+            "service": "ingestion-fastapi",
+            "checks": {
+                "postgres": "up",
+                "kafka": "down",
+                "outbox_worker": "running",
+            },
+        }

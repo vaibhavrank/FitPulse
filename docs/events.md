@@ -1,0 +1,83 @@
+# FitQuest Domain Event Contracts (`v1.0.0`)
+
+## 1. Bounded Contexts & Partitioning Rules
+- **Producer Context (`ingestion-service`):** Owns activity capture, GPS track validation, and user/device registration.
+- **Consumer Context (`scoring-service`):** Owns XP calculation, streak evaluation, squad leaderboards, and territory control.
+- **Partition Key Strategy:** Every event **must** use `squad_id` (UTF-8 UUID string) as the Kafka message key. This guarantees all state transitions for a given squad land on the exact same Kafka partition and are processed strictly in order.
+
+---
+
+## 2. Event Catalog
+
+### 2.1 `ActivityCompletedEvent`
+- **Topic:** `fitquest.activities`
+- **DLT Topic:** `fitquest.activities.DLT`
+- **Event Type Header:** `activity.completed`
+- **Schema Version:** `1.0.0`
+- **Trigger:** Emitted when a user finishes a workout online (`POST /activities/complete`) or flushes an offline workout (`POST /activities/sync`).
+
+#### JSON Payload Specification
+| Field | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| `event_id` | `string (UUIDv4)` | Yes | Globally unique event ID used by consumer for deduplication (`processed_events`). |
+| `schema_version` | `string` | Yes | Semantic version of contract (`"1.0.0"`). |
+| `occurred_at` | `string (ISO-8601)` | Yes | UTC timestamp when the activity actually finished on the client device. |
+| `user_id` | `string (UUIDv4)` | Yes | ID of the athlete who completed the activity. |
+| `squad_id` | `string (UUIDv4)` | Yes | Partition key. Squad receiving XP and leaderboard credit. |
+| `activity_type` | `string (enum)` | Yes | One of: `RUN`, `WALK`, `CYCLING`, `HIIT`. |
+| `distance_meters` | `number (float >= 0)` | Yes | Total distance covered in meters (`0.0` for stationary workouts). |
+| `duration_seconds` | `integer (>= 1)` | Yes | Active workout duration in seconds. |
+| `xp_earned` | `integer (>= 0)` | Yes | Base XP computed at ingestion time before squad streak multipliers. |
+
+#### Example Payload
+```json
+{
+  "event_id": "550e8400-e29b-41d4-a716-446655440000",
+  "schema_version": "1.0.0",
+  "occurred_at": "2026-12-10T12:30:00Z",
+  "user_id": "123e4567-e89b-12d3-a456-426614174001",
+  "squad_id": "987fcdeb-51a2-43d7-9012-345678901234",
+  "activity_type": "RUN",
+  "distance_meters": 5240.5,
+  "duration_seconds": 1680,
+  "xp_earned": 524
+}
+```
+
+---
+
+### 2.2 `TerritoryClaimedEvent`
+- **Topic:** `fitquest.territories`
+- **DLT Topic:** `fitquest.territories.DLT`
+- **Event Type Header:** `territory.claimed`
+- **Schema Version:** `1.0.0`
+- **Trigger:** Emitted when a user's GPS loop closes a valid geofenced zone/hex territory.
+
+#### JSON Payload Specification
+| Field | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| `event_id` | `string (UUIDv4)` | Yes | Globally unique event ID for consumer idempotency. |
+| `schema_version` | `string` | Yes | Semantic version of contract (`"1.0.0"`). |
+| `occurred_at` | `string (ISO-8601)` | Yes | UTC timestamp when the territory loop was completed. |
+| `user_id` | `string (UUIDv4)` | Yes | ID of the user who captured the territory. |
+| `squad_id` | `string (UUIDv4)` | Yes | Partition key. Squad claiming ownership of the territory. |
+| `territory_id` | `string` | Yes | Unique grid/H3 hex or zone identifier (e.g., `H3_8928308280fffff`). |
+| `polygon_coordinates` | `array<[lon, lat]>` | Yes | Closed GeoJSON-style coordinate ring (`minItems: 4`, `[longitude, latitude]`). |
+
+#### Example Payload
+```json
+{
+  "event_id": "7f9c24b1-3a12-4c89-9b11-8899aabbccdd",
+  "schema_version": "1.0.0",
+  "occurred_at": "2026-12-10T12:35:12Z",
+  "user_id": "123e4567-e89b-12d3-a456-426614174001",
+  "squad_id": "987fcdeb-51a2-43d7-9012-345678901234",
+  "territory_id": "H3_8928308280fffff",
+  "polygon_coordinates": [
+    [72.5714, 23.0225],
+    [72.5724, 23.0225],
+    [72.5724, 23.0235],
+    [72.5714, 23.0225]
+  ]
+}
+```
