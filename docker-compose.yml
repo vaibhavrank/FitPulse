@@ -121,6 +121,41 @@ services:
     networks:
       - fitquest-net
 
+  scoring-springboot:
+    build:
+      context: ./services/scoring-springboot
+      dockerfile: Dockerfile
+    container_name: fitquest-scoring-springboot
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      kafka:
+        condition: service_healthy
+      kafka-init:
+        condition: service_completed_successfully
+    ports:
+      - "${SCORING_PORT:-8080}:8080"
+    environment:
+      SERVER_PORT: 8080
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB:-fitquest}
+      POSTGRES_USER: ${POSTGRES_USER:-fitquest_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fitquest_pass}
+      POSTGRES_SCHEMA: scoring
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      KAFKA_ACTIVITIES_TOPIC: fitquest.activities
+      KAFKA_CONSUMER_GROUP_ID: ${KAFKA_CONSUMER_GROUP_ID:-fitquest-scoring-group}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/actuator/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      start_period: 25s
+      retries: 10
+    networks:
+      - fitquest-net
+
 volumes:
   postgres_data:
   kafka_data:
