@@ -5,15 +5,18 @@ import contextlib
 import logging
 from datetime import UTC, datetime
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import Settings, get_settings
 from app.db import get_session_factory
 from app.models import OutboxEvent, OutboxStatus
-from app.producer import KafkaProducerWrapper, KafkaPublishError
+from app.producer import KafkaProducerWrapper, KafkaPublishError, OutboundEvent
 
 logger = logging.getLogger(__name__)
+
+# Arbitrary number that identifies the outbox among PostgreSQL advisory locks.
+OUTBOX_LOCK_ID = 7_203_114_001
 
 
 class OutboxWorker:
@@ -39,10 +42,16 @@ class OutboxWorker:
         return self._task is not None and not self._task.done()
 
     def process_pending_once(self) -> int:
-        """Fetch and publish one batch of PENDING outbox events."""
+        """Publish one batch of PENDING outbox events and commit it once.
+
+        If the process stops before the commit, the batch is sent again and the
+        scoring service skips the repeats by event_id.
+        """
         published_count = 0
         session = self._session_factory()
         try:
+            if not self._acquire_turn(session):
+                return 0
             stmt = (
                 select(OutboxEvent)
                 .where(OutboxEvent.status == OutboxStatus.PENDING.value)
@@ -51,36 +60,43 @@ class OutboxWorker:
                 .with_for_update(skip_locked=True)
             )
             pending_rows = list(session.scalars(stmt))
-            for row in pending_rows:
-                try:
-                    self._producer.publish(
+            if not pending_rows:
+                return 0
+            outcomes = self._producer.publish_batch(
+                [
+                    OutboundEvent(
                         topic=row.topic,
                         key=row.partition_key,
                         payload=row.payload,
                         headers=row.headers,
                     )
-                except KafkaPublishError as exc:
-                    session.rollback()
-                    logger.warning(
-                        "Outbox publish failed for event_id=%s; will retry: %s",
-                        row.aggregate_id,
-                        exc,
-                    )
-                    break
-                except (ValueError, TypeError) as exc:
+                    for row in pending_rows
+                ]
+            )
+            now = datetime.now(UTC)
+            retryable: list[KafkaPublishError] = []
+            for row, error in zip(pending_rows, outcomes, strict=True):
+                if error is None:
+                    row.status = OutboxStatus.PUBLISHED.value
+                    row.published_at = now
+                    published_count += 1
+                elif isinstance(error, KafkaPublishError):
+                    retryable.append(error)
+                else:
                     logger.error(
                         "Non-retryable outbox payload error for id=%s: %s",
                         row.id,
-                        exc,
+                        error,
                     )
                     row.status = OutboxStatus.FAILED.value
-                    session.commit()
-                    continue
-
-                row.status = OutboxStatus.PUBLISHED.value
-                row.published_at = datetime.now(UTC)
-                session.commit()
-                published_count += 1
+            if retryable:
+                logger.warning(
+                    "Kafka did not take %d of %d outbox events; will retry: %s",
+                    len(retryable),
+                    len(pending_rows),
+                    retryable[0],
+                )
+            session.commit()
         except Exception:
             session.rollback()
             raise
@@ -88,6 +104,19 @@ class OutboxWorker:
             session.close()
 
         return published_count
+
+    @staticmethod
+    def _acquire_turn(session: Session) -> bool:
+        """Let one worker publish at a time, until its transaction ends.
+
+        Every API process runs a worker. Two publishing at once could send a squad's
+        events out of order.
+        """
+        if session.get_bind().dialect.name != "postgresql":
+            return True
+        return bool(
+            session.scalar(select(func.pg_try_advisory_xact_lock(OUTBOX_LOCK_ID)))
+        )
 
     async def start(self) -> None:
         """Start the background asyncio polling task."""
@@ -118,7 +147,9 @@ class OutboxWorker:
         assert self._stop_event is not None
         while not self._stop_event.is_set():
             try:
-                await asyncio.to_thread(self.process_pending_once)
+                published = await asyncio.to_thread(self.process_pending_once)
+                if published == self._batch_size:
+                    continue  # A full batch suggests that more events are waiting.
             except Exception as exc:
                 logger.exception("Unexpected error in outbox worker loop: %s", exc)
 
