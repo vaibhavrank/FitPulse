@@ -26,6 +26,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -72,6 +73,7 @@ class ScoringPipelineIT {
     private static final String DLT = "fitquest.activities.DLT";
     private static final String TERRITORIES = "fitquest.territories";
     private static final String TERRITORIES_DLT = "fitquest.territories.DLT";
+    private static final String CHALLENGES = "fitquest.challenges";
     private static final Duration TIMEOUT = Duration.ofSeconds(20);
 
     @Container
@@ -106,7 +108,8 @@ class ScoringPipelineIT {
                                     new NewTopic(TOPIC, 3, (short) 1),
                                     new NewTopic(DLT, 1, (short) 1),
                                     new NewTopic(TERRITORIES, 3, (short) 1),
-                                    new NewTopic(TERRITORIES_DLT, 1, (short) 1)))
+                                    new NewTopic(TERRITORIES_DLT, 1, (short) 1),
+                                    new NewTopic(CHALLENGES, 3, (short) 1)))
                     .all()
                     .get(30, TimeUnit.SECONDS);
         }
@@ -294,6 +297,76 @@ class ScoringPipelineIT {
         claim(rival, "H3_b", "2026-12-20T08:00:00Z");
         assertThat(controllers()).containsOnly(entry("H3_a", rival), entry("H3_b", squadId));
         assertThat(leaderboard().get("territories_controlled").asInt()).isEqualTo(1);
+    }
+
+    @Test
+    void challengesCountActivitiesByWhenTheyHappenedAndCompleteOnce() throws Exception {
+        // Scored before the challenge arrives, but inside its period.
+        String early = activity(400, "2026-12-20T10:00:00Z");
+        activity(400, "2026-12-19T23:59:59Z");
+        activity(400, "2026-12-22T00:00:00Z");
+        String challengeId = challenge("XP", 1000);
+        assertThat(challenge().get("progress").asDouble()).isEqualTo(400);
+        assertThat(challenge().get("completed_at").isNull()).isTrue();
+
+        send(early, event(early, 400, "2026-12-20T10:00:00Z", "1.0.0"));
+        activity(300, "2026-12-21T09:00:00Z");
+        assertThat(challenge().get("progress").asDouble()).isEqualTo(700);
+
+        activity(300, "2026-12-20T08:00:00Z");
+        JsonNode completed = challenge();
+        assertThat(completed.get("challenge_id").asText()).isEqualTo(challengeId);
+        assertThat(completed.get("progress").asDouble()).isEqualTo(1000);
+        // The late activity completed it, but the target was reached by the last one in time.
+        assertThat(completed.get("completed_at").asText()).startsWith("2026-12-21T09:00:00");
+
+        activity(50, "2026-12-20T07:00:00Z");
+        assertThat(challenge().get("progress").asDouble()).isEqualTo(1050);
+        assertThat(challenge().get("completed_at")).isEqualTo(completed.get("completed_at"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"DISTANCE, 2000", "ACTIVITIES, 2"})
+    void aChallengeForANewSquadCompletesAtItsTarget(String goalType, double target)
+            throws Exception {
+        challenge(goalType, target);
+        assertThat(challenge().get("progress").asDouble()).isZero();
+        activity(1, "2026-12-20T10:00:00Z");
+        assertThat(challenge().get("completed_at").isNull()).isTrue();
+        activity(1, "2026-12-20T11:00:00Z");
+        assertThat(challenge().get("progress").asDouble()).isEqualTo(target);
+        assertThat(challenge().get("completed_at").asText()).startsWith("2026-12-20T11:00:00");
+    }
+
+    /** Score a 1 km activity and wait for it. */
+    private String activity(int xp, String occurredAt) throws Exception {
+        String eventId = UUID.randomUUID().toString();
+        send(eventId, event(eventId, xp, occurredAt, "1.0.0"));
+        awaitProcessed(eventId);
+        return eventId;
+    }
+
+    /** Create a challenge for 20 and 21 December and wait for it. */
+    private String challenge(String goalType, double target) throws Exception {
+        String eventId = UUID.randomUUID().toString();
+        String event =
+                """
+                {"event_id":"%s","schema_version":"1.0.0","occurred_at":"2026-12-20T00:00:00Z",\
+                "user_id":"%s","squad_id":"%s","title":"Weekend","goal_type":"%s","target":%s,\
+                "starts_at":"2026-12-20T00:00:00Z","ends_at":"2026-12-22T00:00:00Z"}\
+                """
+                        .formatted(eventId, userId, squadId, goalType, target);
+        send(CHALLENGES, squadId, eventId, event);
+        send(CHALLENGES, squadId, eventId, event);
+        awaitProcessed(eventId);
+        return eventId;
+    }
+
+    /** The squad's only challenge. */
+    private JsonNode challenge() {
+        JsonNode challenges = get("/api/v1/challenges/" + squadId).getBody();
+        assertThat(challenges).hasSize(1);
+        return challenges.get(0);
     }
 
     @Test

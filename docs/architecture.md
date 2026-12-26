@@ -27,7 +27,7 @@ flowchart TB
     end
 
     subgraph kafka["Apache Kafka 3.7 (KRaft)"]
-        topic[["fitquest.activities<br/>fitquest.territories<br/>3 partitions, key = squad_id"]]
+        topic[["fitquest.activities<br/>fitquest.territories<br/>fitquest.challenges<br/>3 partitions, key = squad_id"]]
         dlt[["fitquest.activities.DLT<br/>1 partition"]]
     end
 
@@ -72,7 +72,7 @@ flowchart LR
     p2 --> group
 ```
 
-A squad always maps to the same partition, and each partition is read by one consumer at a time. A squad's leaderboard row therefore has a single writer and needs no lock. The scoring service currently runs one consumer thread for all three partitions; three is the most that could work in parallel without adding partitions.
+A squad always maps to the same partition, and each partition is read by one consumer at a time. A squad's leaderboard totals therefore have a single writer. Territory and challenge events come from their own topics and can be handled at the same time as an activity: territories are claimed in one atomic statement, and the challenge consumer locks the squad's leaderboard row. The scoring service currently runs one consumer thread for all three partitions; three is the most that could work in parallel without adding partitions.
 
 The outbox worker sends up to 100 events at a time, waits for Kafka to confirm all of them, then marks them published in one commit. Each API process has a worker, and a PostgreSQL advisory lock lets only one publish at a time, which keeps a squad's events in order.
 
@@ -81,7 +81,7 @@ The outbox worker sends up to 100 events at a time, waits for Kafka to confirm a
 | Schema | Written and read by | Tables |
 | :--- | :--- | :--- |
 | `ingestion` | `ingestion-service` only | `users`, `auth_sessions`, `squads`, `squad_members`, `raw_activities`, `activity_routes`, `outbox_events` |
-| `scoring` | `scoring-service` only | `processed_events`, `squad_leaderboards`, `squad_member_stats`, `territories` |
+| `scoring` | `scoring-service` only | `processed_events`, `squad_leaderboards`, `squad_member_stats`, `territories`, `challenges`, `scored_activities` |
 
 The services share one PostgreSQL instance but never read each other's schema. Kafka is the only link between them. The shared instance is still a shared point of failure.
 

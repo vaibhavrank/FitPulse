@@ -7,6 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { ApiClient, type Tokens } from '../src/api/client';
 import { FitPulseApi, type Leaderboard } from '../src/api/fitpulse';
 import { WorkoutStore } from '../src/db/workouts';
+import { periodOfDays } from '../src/challenges';
 import { routeDistance } from '../src/geo';
 import { SyncQueue } from '../src/sync/syncQueue';
 import { openTestDatabase } from '../test-support/sqlite';
@@ -111,7 +112,7 @@ test('an expired access token is renewed and signing out works', async () => {
   await expect(api.squads()).rejects.toMatchObject({ status: 401 });
 });
 
-test('a closed loop gives its area to the squad', async () => {
+test('a closed loop gives its area to the squad and completes a challenge', async () => {
   const api = newApi();
   const user = await signUp(api, 'Meera');
   const squad = await api.createSquad('Territory test');
@@ -137,6 +138,16 @@ test('a closed loop gives its area to the squad', async () => {
     }),
   );
   store.finish(event_id, 1600, 0);
+  const now = new Date();
+  await api.createChallenge(squad.id, {
+    challenge_id: randomUUID(),
+    title: 'One lap',
+    goal_type: 'ACTIVITIES',
+    target: 1,
+    // Long enough ago to contain the workout just after midnight too.
+    starts_at: new Date(now.getTime() - 20 * 60 * 60 * 1000).toISOString(),
+    ends_at: periodOfDays(7, now).ends_at,
+  });
   expect(await queue.flush()).toBe('done');
 
   const box = {
@@ -153,4 +164,11 @@ test('a closed loop gives its area to the squad', async () => {
   expect(claimed.length).toBeGreaterThanOrEqual(5);
   expect(new Set(claimed.map((area) => area.squad_id))).toEqual(new Set([squad.id]));
   await waitForActivities(api, squad.id, 1);
+  let [challenge] = await api.challenges(squad.id);
+  for (let attempt = 0; attempt < 20 && !challenge?.completed_at; attempt++) {
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    [challenge] = await api.challenges(squad.id);
+  }
+  expect(challenge).toMatchObject({ title: 'One lap', progress: 1 });
+  expect(challenge.completed_at).not.toBeNull();
 }, 60_000);

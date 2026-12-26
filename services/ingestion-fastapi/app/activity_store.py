@@ -2,13 +2,13 @@
 
 import uuid
 from collections.abc import Sequence
-from datetime import UTC, datetime
 
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.models import ActivityRoute, OutboxEvent, OutboxStatus, RawActivity, as_utc
+from app.models import ActivityRoute, RawActivity, as_utc
+from app.outbox import outbox_event
 from app.schemas import ActivityCompletedEvent, RoutePoint, TerritoryClaimedEvent
 
 
@@ -29,36 +29,6 @@ def _is_same_activity(existing: RawActivity, event: ActivityCompletedEvent) -> b
         and existing.distance_meters == event.distance_meters
         and existing.duration_seconds == event.duration_seconds
         and as_utc(existing.occurred_at) == event.occurred_at
-    )
-
-
-def _outbox_event(
-    event: ActivityCompletedEvent | TerritoryClaimedEvent,
-    *,
-    activity_id: uuid.UUID,
-    aggregate_type: str,
-    event_type: str,
-    topic: str,
-    trace_id: str,
-    correlation_id: str,
-) -> OutboxEvent:
-    return OutboxEvent(
-        aggregate_type=aggregate_type,
-        aggregate_id=activity_id,
-        event_type=event_type,
-        topic=topic,
-        partition_key=str(event.squad_id),
-        payload=event.model_dump(mode="json"),
-        headers={
-            "trace_id": trace_id,
-            "correlation_id": correlation_id,
-            "event_id": str(event.event_id),
-            "event_type": event_type,
-            "schema_version": event.schema_version,
-            "occurred_at": event.occurred_at.isoformat(),
-            "timestamp": datetime.now(UTC).isoformat(),
-        },
-        status=OutboxStatus.PENDING.value,
     )
 
 
@@ -91,9 +61,9 @@ def store_activity(
         correlation_id=correlation_id,
     )
     outbox_events = [
-        _outbox_event(
+        outbox_event(
             event,
-            activity_id=activity.id,
+            aggregate_id=activity.id,
             aggregate_type="activity",
             event_type="activity.completed",
             topic=topic,
@@ -101,9 +71,9 @@ def store_activity(
             correlation_id=correlation_id,
         ),
         *(
-            _outbox_event(
+            outbox_event(
                 claim,
-                activity_id=activity.id,
+                aggregate_id=activity.id,
                 aggregate_type="territory",
                 event_type="territory.claimed",
                 topic=territories_topic,

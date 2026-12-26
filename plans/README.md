@@ -18,3 +18,4 @@ Central directory for the 8-week roadmap, weekly implementation plans, and actio
 | **Step 3:** Offline Sync | [implementation_plan.md](./step-3-offline-sync/implementation_plan.md) | — | Implemented |
 | **Step 4:** Android App | [implementation_plan.md](./step-4-android-app/implementation_plan.md) | — | Implemented in `mobile/`; not yet tried on a phone |
 | **Step 5:** Territories | [implementation_plan.md](./step-5-territories/implementation_plan.md) | — | Implemented |
+| **Step 6:** Challenges | [implementation_plan.md](./step-6-challenges/implementation_plan.md) | — | Implemented |

@@ -35,6 +35,8 @@ class ActivityScoringServiceTest {
     @Mock private SquadLeaderboardRepository squadLeaderboardRepository;
     @Mock private SquadMemberStatsRepository squadMemberStatsRepository;
 
+    @Mock private ChallengeService challengeService;
+
     private ActivityScoringService service;
 
     @BeforeEach
@@ -44,7 +46,8 @@ class ActivityScoringServiceTest {
                         processedEventRepository,
                         squadLeaderboardRepository,
                         squadMemberStatsRepository,
-                        new StreakCalculator());
+                        new StreakCalculator(),
+                        challengeService);
     }
 
     @Test
@@ -57,7 +60,8 @@ class ActivityScoringServiceTest {
 
         assertThat(processed).isFalse();
         verify(processedEventRepository).existsById(event.eventId());
-        verifyNoInteractions(squadLeaderboardRepository, squadMemberStatsRepository);
+        verifyNoInteractions(
+                squadLeaderboardRepository, squadMemberStatsRepository, challengeService);
     }
 
     @Test

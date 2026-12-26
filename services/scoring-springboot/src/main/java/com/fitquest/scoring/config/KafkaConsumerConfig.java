@@ -54,20 +54,18 @@ public class KafkaConsumerConfig {
     @Bean
     public DeadLetterPublishingRecoverer deadLetterPublishingRecoverer(
             KafkaTemplate<String, String> kafkaTemplate,
+            @Value("${fitquest.kafka.topics.activities:fitquest.activities}")
+                    String activitiesTopic,
             @Value("${fitquest.kafka.topics.activities-dlt:fitquest.activities.DLT}")
-                    String activitiesDlt,
-            @Value("${fitquest.kafka.topics.territories:fitquest.territories}")
-                    String territoriesTopic,
-            @Value("${fitquest.kafka.topics.territories-dlt:fitquest.territories.DLT}")
-                    String territoriesDlt) {
+                    String activitiesDlt) {
         DeadLetterPublishingRecoverer recoverer =
                 new DeadLetterPublishingRecoverer(
                         kafkaTemplate,
                         (record, ex) ->
                                 new TopicPartition(
-                                        record.topic().equals(territoriesTopic)
-                                                ? territoriesDlt
-                                                : activitiesDlt,
+                                        record.topic().equals(activitiesTopic)
+                                                ? activitiesDlt
+                                                : record.topic() + ".DLT",
                                         0));
         recoverer.setVerifyPartition(false);
         return recoverer;

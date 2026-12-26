@@ -27,6 +27,20 @@ export interface Leaderboard {
   members: { rank: number; user_id: string; total_xp: number; activities_count: number }[];
 }
 
+export type GoalType = 'DISTANCE' | 'XP' | 'ACTIVITIES';
+
+/** Squad goal; distances are in metres. */
+export interface Challenge {
+  challenge_id: string;
+  title: string;
+  goal_type: GoalType;
+  target: number;
+  progress: number;
+  starts_at: string;
+  ends_at: string;
+  completed_at: string | null;
+}
+
 /** Part of the map, in degrees. */
 export interface MapBox {
   west: number;
@@ -97,6 +111,17 @@ export class FitPulseApi {
       if (error instanceof ApiError && error.status === 404) return null;
       throw error;
     }
+  }
+
+  challenges(squadId: string): Promise<Challenge[]> {
+    return this.client.request<Challenge[]>(`${this.scoringUrl}/api/v1/challenges/${squadId}`);
+  }
+
+  async createChallenge(
+    squadId: string,
+    challenge: Omit<Challenge, 'progress' | 'completed_at'>,
+  ): Promise<void> {
+    await this.post(`/squads/${squadId}/challenges`, challenge);
   }
 
   territories({ west, south, east, north }: MapBox): Promise<Territory[]> {

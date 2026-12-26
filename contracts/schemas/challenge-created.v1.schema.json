@@ -1,0 +1,68 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://fitquest.dev/schemas/challenge-created.v1.schema.json",
+  "title": "ChallengeCreatedEvent",
+  "description": "Emitted when a member sets a goal for their squad.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "event_id",
+    "schema_version",
+    "occurred_at",
+    "user_id",
+    "squad_id",
+    "title",
+    "goal_type",
+    "target",
+    "starts_at",
+    "ends_at"
+  ],
+  "properties": {
+    "event_id": {
+      "type": "string",
+      "format": "uuid",
+      "description": "Also identifies the challenge."
+    },
+    "schema_version": {
+      "type": "string",
+      "const": "1.0.0"
+    },
+    "occurred_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "user_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "squad_id": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 50
+    },
+    "goal_type": {
+      "type": "string",
+      "enum": [
+        "DISTANCE",
+        "XP",
+        "ACTIVITIES"
+      ]
+    },
+    "target": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "starts_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "ends_at": {
+      "type": "string",
+      "format": "date-time"
+    }
+  }
+}

@@ -2,7 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { RefreshControl, ScrollView, Share, Text, View } from 'react-native';
 
 import { api } from '../api';
-import type { Leaderboard } from '../api/fitpulse';
+import type { Challenge, Leaderboard } from '../api/fitpulse';
+import { Challenges } from '../components/Challenges';
 import { Button, Card, Choices, ErrorText, Field, Stat, styles } from '../components/ui';
 import { useAppSelector } from '../store';
 import type { Squad } from '../types';
@@ -53,6 +54,7 @@ interface SquadDetailsProps {
 function SquadDetails({ userId, squad, header }: SquadDetailsProps) {
   const [board, setBoard] = useState<Leaderboard | null>(null);
   const [names, setNames] = useState(new Map<string, string>());
+  const [challenges, setChallenges] = useState<Challenge[]>([]);
   const [loaded, setLoaded] = useState(false);
   const { busy, error, run } = useAction();
   const revision = useAppSelector((state) => state.sync.revision);
@@ -60,12 +62,14 @@ function SquadDetails({ userId, squad, header }: SquadDetailsProps) {
   const load = useCallback(
     () =>
       run(async () => {
-        const [latest, members] = await Promise.all([
+        const [latest, members, goals] = await Promise.all([
           api.leaderboard(squad.id),
           api.memberNames(squad.id),
+          api.challenges(squad.id),
         ]);
         setBoard(latest);
         setNames(members);
+        setChallenges(goals);
         setLoaded(true);
       }),
     // `run` only sets state, so it does not need to trigger a reload.
@@ -99,6 +103,14 @@ function SquadDetails({ userId, squad, header }: SquadDetailsProps) {
         </View>
       </Card>
       <ErrorText>{error}</ErrorText>
+      {loaded && (
+        <Challenges
+          squadId={squad.id}
+          challenges={challenges}
+          // Shown at once; the server needs a moment before it lists a new challenge.
+          onCreated={(challenge) => setChallenges([challenge, ...challenges])}
+        />
+      )}
       {loaded && (
         <Card>
           <Text style={styles.heading}>Leaderboard</Text>

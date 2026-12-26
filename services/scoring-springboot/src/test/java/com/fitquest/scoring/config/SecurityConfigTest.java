@@ -6,6 +6,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fitquest.scoring.controller.ChallengeController;
 import com.fitquest.scoring.controller.LeaderboardController;
+import com.fitquest.scoring.service.ChallengeService;
 import com.fitquest.scoring.service.LeaderboardQueryService;
 import java.time.Instant;
 import java.util.List;
@@ -29,6 +30,7 @@ class SecurityConfigTest {
     @Autowired private MockMvc mockMvc;
 
     @MockBean private LeaderboardQueryService leaderboardQueryService;
+    @MockBean private ChallengeService challengeService;
 
     @Test
     void acceptsTokensFromTheIngestionService() throws Exception {

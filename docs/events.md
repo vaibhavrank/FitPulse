@@ -103,3 +103,25 @@
   ]
 }
 ```
+
+---
+
+### 2.3 `ChallengeCreatedEvent`
+- **Topic:** `fitquest.challenges`
+- **DLT Topic:** `fitquest.challenges.DLT`
+- **Event Type Header:** `challenge.created`
+- **Schema Version:** `1.0.0`
+- **Trigger:** Emitted when a member starts a challenge (`POST /squads/{squadId}/challenges`). The client creates the `challenge_id` and resends the same one on every retry.
+
+#### JSON Payload Specification
+| Field | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| `event_id` | `string (UUIDv4)` | Yes | The `challenge_id`, which also makes the event idempotent. |
+| `schema_version` | `string` | Yes | Semantic version of contract (`"1.0.0"`). |
+| `occurred_at` | `string (ISO-8601)` | Yes | UTC timestamp when the challenge was created. |
+| `user_id` | `string (UUIDv4)` | Yes | Member who created it. |
+| `squad_id` | `string (UUIDv4)` | Yes | Partition key. Squad that takes part. |
+| `title` | `string (1-50)` | Yes | Name shown to the squad. |
+| `goal_type` | `string (enum)` | Yes | One of: `DISTANCE`, `XP`, `ACTIVITIES`. |
+| `target` | `number (> 0)` | Yes | Metres for `DISTANCE`, otherwise a count. |
+| `starts_at`, `ends_at` | `string (ISO-8601)` | Yes | Activities count from the start up to, but not including, the end. |
