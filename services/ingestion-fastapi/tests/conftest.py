@@ -1,14 +1,42 @@
 """Shared pytest fixtures for ingestion service unit and API tests."""
 
+import os
+import uuid
 from collections.abc import Callable, Iterator
 from typing import Any
 
 import pytest
 from confluent_kafka import KafkaError, Message
+from fastapi.testclient import TestClient
 from sqlalchemy import StaticPool, create_engine
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.models import Base
+
+# Importing app.main builds the app, which refuses to start without a signing key.
+os.environ.setdefault("JWT_SECRET", "test-only-signing-key-0123456789abcdef")
+
+
+def sign_up(client: TestClient) -> dict[str, str]:
+    """Register a new user and return their Authorization header."""
+    response = client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": f"{uuid.uuid4()}@example.com",
+            "password": "correct horse",
+            "display_name": "Asha",
+        },
+    )
+    assert response.status_code == 201, response.text
+    return {"Authorization": f"Bearer {response.json()['access_token']}"}
+
+
+def create_squad(client: TestClient, auth: dict[str, str]) -> dict[str, str]:
+    """Create a squad owned by the given user."""
+    response = client.post("/api/v1/squads", json={"name": "Dawn Run"}, headers=auth)
+    assert response.status_code == 201, response.text
+    squad: dict[str, str] = response.json()
+    return squad
 
 
 class InMemoryKafkaProducer:

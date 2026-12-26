@@ -1,6 +1,6 @@
 # Load Test Results
 
-Measured on 2026-12-26 at commit `396227c`. Every number comes from the runs saved in [`load-tests/results/week-6.json`](../load-tests/results/week-6.json).
+Measured on 2026-12-26 at commit `396227c`. These runs predate login, which adds a token check and a membership query to each request. Every number comes from the runs saved in [`load-tests/results/week-6.json`](../load-tests/results/week-6.json).
 
 ## Summary
 

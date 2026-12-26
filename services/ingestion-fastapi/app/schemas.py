@@ -1,17 +1,21 @@
 """Pydantic v2 request, response, and domain event schemas."""
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from enum import StrEnum
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import (
     UUID4,
     AwareDatetime,
     BaseModel,
     ConfigDict,
+    EmailStr,
     Field,
+    SecretStr,
+    StringConstraints,
     field_validator,
+    model_validator,
 )
 
 
@@ -24,6 +28,18 @@ class ActivityType(StrEnum):
     HIIT = "HIIT"
 
 
+MAX_DURATION_SECONDS = 24 * 60 * 60
+# Average speeds in metres per second that no genuine workout exceeds.
+MAX_AVERAGE_SPEED = {
+    ActivityType.RUN: 10.0,
+    ActivityType.WALK: 4.0,
+    ActivityType.CYCLING: 25.0,
+    ActivityType.HIIT: 10.0,
+}
+# How far a phone's clock may run ahead of the server's.
+MAX_CLOCK_SKEW = timedelta(minutes=5)
+
+
 class ActivityCompleteRequest(BaseModel):
     """Inbound payload for completing a single physical activity."""
 
@@ -31,19 +47,27 @@ class ActivityCompleteRequest(BaseModel):
 
     # Client-generated idempotency key: reuse the same value when retrying.
     event_id: UUID4 | None = None
-    user_id: uuid.UUID
     squad_id: uuid.UUID
     activity_type: ActivityType
     distance_meters: float = Field(ge=0.0)
-    duration_seconds: int = Field(ge=1)
-    xp_earned: int = Field(ge=0)
+    duration_seconds: int = Field(ge=1, le=MAX_DURATION_SECONDS)
     occurred_at: AwareDatetime
 
     @field_validator("occurred_at")
     @classmethod
     def normalize_occurred_at_to_utc(cls, value: datetime) -> datetime:
-        """Normalize timezone-aware client timestamps to UTC."""
+        """Normalize client timestamps to UTC and reject ones in the future."""
+        if value > datetime.now(UTC) + MAX_CLOCK_SKEW:
+            raise ValueError("occurred_at must not be in the future")
         return value.astimezone(UTC)
+
+    @model_validator(mode="after")
+    def reject_impossible_speed(self) -> "ActivityCompleteRequest":
+        """Reject distances that nobody could cover in the given time."""
+        limit = MAX_AVERAGE_SPEED[self.activity_type] * self.duration_seconds
+        if self.distance_meters > limit:
+            raise ValueError("distance_meters is too far for duration_seconds")
+        return self
 
 
 class ActivityCompletedEvent(BaseModel):
@@ -72,18 +96,20 @@ class ActivityCompletedEvent(BaseModel):
         cls,
         request: ActivityCompleteRequest,
         *,
+        user_id: uuid.UUID,
+        xp_earned: int,
         event_id: uuid.UUID | None = None,
     ) -> "ActivityCompletedEvent":
-        """Build a schema-valid ActivityCompletedEvent from an inbound request."""
+        """Build an event from a request and the server's own user ID and XP."""
         return cls(
             event_id=event_id or uuid.uuid4(),
             occurred_at=request.occurred_at,
-            user_id=request.user_id,
+            user_id=user_id,
             squad_id=request.squad_id,
             activity_type=request.activity_type,
             distance_meters=request.distance_meters,
             duration_seconds=request.duration_seconds,
-            xp_earned=request.xp_earned,
+            xp_earned=xp_earned,
         )
 
 
@@ -98,3 +124,88 @@ class ActivityAcceptedResponse(BaseModel):
     trace_id: str
     correlation_id: str
     occurred_at: AwareDatetime
+
+
+Name = Annotated[
+    str,
+    StringConstraints(
+        strip_whitespace=True,
+        min_length=1,
+        max_length=50,
+        pattern=r"^[^\x00-\x1f]+$",
+    ),
+]
+
+
+class _Credentials(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    email: EmailStr
+
+    @field_validator("email")
+    @classmethod
+    def lowercase_email(cls, value: str) -> str:
+        """Treat addresses that differ only in case as the same account."""
+        return value.lower()
+
+
+class RegisterRequest(_Credentials):
+    """New account details."""
+
+    password: SecretStr = Field(min_length=8, max_length=128)
+    display_name: Name
+
+
+class LoginRequest(_Credentials):
+    """Sign-in details."""
+
+    password: SecretStr = Field(max_length=128)
+
+
+class RefreshRequest(BaseModel):
+    """Refresh token to exchange or end."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    refresh_token: str = Field(max_length=200)
+
+
+class TokenResponse(BaseModel):
+    """Tokens for a signed-in user."""
+
+    access_token: str
+    refresh_token: str
+    token_type: Literal["bearer"] = "bearer"
+    expires_in: int = Field(description="Access token lifetime in seconds.")
+
+
+class UserResponse(BaseModel):
+    """Profile of the signed-in user."""
+
+    id: uuid.UUID
+    email: str
+    display_name: str
+
+
+class SquadCreateRequest(BaseModel):
+    """New squad details."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: Name
+
+
+class SquadJoinRequest(BaseModel):
+    """Invite code shared by a squad member."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    invite_code: str = Field(pattern=r"^[A-Za-z0-9]{1,16}$")
+
+
+class SquadResponse(BaseModel):
+    """Squad as seen by one of its members."""
+
+    id: uuid.UUID
+    name: str
+    invite_code: str

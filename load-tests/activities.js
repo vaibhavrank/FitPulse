@@ -2,11 +2,13 @@
 // Run it through run.sh, which also measures the outbox, Kafka and scoring stages.
 import http from 'k6/http';
 import { check } from 'k6';
+import { Trend } from 'k6/metrics';
 
 const RATE = Number(__ENV.RATE || 100);
 const SQUADS = Number(__ENV.SQUADS || 200);
 const MEMBERS = Number(__ENV.MEMBERS || 10);
-const URL = `${__ENV.BASE_URL || 'http://localhost:8000'}/api/v1/activities/complete`;
+const API = `${__ENV.BASE_URL || 'http://localhost:8000'}/api/v1`;
+const setupTime = new Trend('setup_ms');
 const TYPES = ['RUN', 'WALK', 'CYCLING', 'HIIT'];
 
 export const options = {
@@ -23,31 +25,58 @@ export const options = {
       preAllocatedVUs: Math.min(RATE, 500),
     },
   },
+  // Ask for metrics of the load alone, without the requests that setup() sends.
+  thresholds: {
+    'http_req_duration{scenario:activities}': ['max>=0'],
+    'http_reqs{scenario:activities}': ['count>=0'],
+  },
+  setupTimeout: '3m',
   summaryTrendStats: ['med', 'p(95)', 'p(99)', 'max'],
 };
 
+function post(path, body, token) {
+  const headers = { 'Content-Type': 'application/json' };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const response = http.post(`${API}${path}`, JSON.stringify(body), { headers });
+  if (response.status >= 300) throw new Error(`${path}: ${response.status} ${response.body}`);
+  return response.json();
+}
+
+// Every member joins every squad, so few accounts give SQUADS x MEMBERS combinations.
 export function setup() {
-  const uuids = (count) => Array.from({ length: count }, () => crypto.randomUUID());
-  return { squads: uuids(SQUADS).map((id) => ({ id, members: uuids(MEMBERS) })) };
+  const start = Date.now();
+  const tokens = Array.from({ length: MEMBERS }, () =>
+    post('/auth/register', {
+      email: `load-${crypto.randomUUID()}@example.com`,
+      password: crypto.randomUUID(),
+      display_name: 'Load test',
+    }).access_token);
+  const squads = Array.from({ length: SQUADS }, () => {
+    const squad = post('/squads', { name: 'Load test' }, tokens[0]);
+    tokens.slice(1).forEach((token) =>
+      post('/squads/join', { invite_code: squad.invite_code }, token));
+    return squad.id;
+  });
+  setupTime.add(Date.now() - start);
+  return { tokens, squads };
 }
 
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
 
-export default function ({ squads }) {
-  const squad = pick(squads);
+export default function ({ tokens, squads }) {
+  const duration = 60 + Math.floor(Math.random() * 3600);
   const body = {
     event_id: crypto.randomUUID(),
-    user_id: pick(squad.members),
-    squad_id: squad.id,
+    squad_id: pick(squads),
     activity_type: pick(TYPES),
-    distance_meters: Math.round(Math.random() * 10000),
-    duration_seconds: 60 + Math.floor(Math.random() * 3600),
-    xp_earned: 100,
+    distance_meters: Math.round(Math.random() * 3 * duration),
+    duration_seconds: duration,
     occurred_at: new Date().toISOString(),
   };
-  const response = http.post(URL, JSON.stringify(body), {
+  const response = http.post(`${API}/activities/complete`, JSON.stringify(body), {
     headers: {
       'Content-Type': 'application/json',
+      Authorization: `Bearer ${pick(tokens)}`,
       'X-Correlation-Id': __ENV.RUN_ID || 'loadtest',
     },
   });
@@ -55,12 +84,12 @@ export default function ({ squads }) {
 }
 
 export function handleSummary({ metrics, state }) {
-  const duration = metrics.http_req_duration.values;
-  const requests = metrics.http_reqs.values.count;
+  const duration = metrics['http_req_duration{scenario:activities}'].values;
+  const requests = metrics['http_reqs{scenario:activities}'].values.count;
   const summary = {
     target_rps: RATE,
     requests,
-    achieved_rps: requests / (state.testRunDurationMs / 1000),
+    achieved_rps: requests / ((state.testRunDurationMs - metrics.setup_ms.values.max) / 1000),
     accepted: metrics.checks ? metrics.checks.values.passes : 0,
     dropped: metrics.dropped_iterations ? metrics.dropped_iterations.values.count : 0,
     latency_ms: {
