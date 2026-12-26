@@ -19,5 +19,5 @@
 ## 2. Engineering & Code Standards
 - **Schema Evolution:** All Kafka payloads are versioned JSON (`schema_version` using SemVer, e.g., `1.0.0`). Breaking changes require a major version bump and a dual-publish/consume migration strategy.
 - **Observability First:** Every Kafka message must carry `trace_id`, `correlation_id`, `event_id`, and `occurred_at` in both headers and/or envelope metadata.
-- **Resilience:** No poison pill may stall a consumer partition. Failed messages undergo exponential backoff (3 retries: 1s, 2s, 4s) before routing to `<topic>.DLT`.
+- **Resilience:** No poison pill may stall a consumer partition. Failed messages undergo exponential backoff (3 retries: 1s, 2s, 4s) before routing to `<topic>.DLT`. A database outage is not a poison pill: the consumer waits at its current offset and resumes when the database recovers, so valid events never reach the DLT because of it.
 - **Single-Command Reproducibility:** Any engineer must be able to clone the repository and spin up the entire backing infrastructure with `docker compose up -d`.

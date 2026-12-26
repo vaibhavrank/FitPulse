@@ -56,12 +56,24 @@ public class ActivityEventConsumer {
             putMdcIfPresent(MDC_EVENT_ID, event.eventId().toString());
             putMdcIfPresent(MDC_SQUAD_ID, event.squadId().toString());
 
-            scoringService.processActivityCompleted(event);
+            score(event);
         } finally {
             MDC.remove(MDC_TRACE_ID);
             MDC.remove(MDC_CORRELATION_ID);
             MDC.remove(MDC_EVENT_ID);
             MDC.remove(MDC_SQUAD_ID);
+        }
+    }
+
+    private void score(ActivityCompletedEvent event) {
+        try {
+            scoringService.processActivityCompleted(event);
+        } catch (RuntimeException ex) {
+            if (DatabaseUnavailableException.isOutage(ex)) {
+                log.warn("PostgreSQL is unavailable; scoring is paused until it recovers");
+                throw new DatabaseUnavailableException(ex);
+            }
+            throw ex;
         }
     }
 

@@ -11,7 +11,7 @@
 
 ### 2.1 `ActivityCompletedEvent`
 - **Topic:** `fitquest.activities`
-- **DLT Topic:** `fitquest.activities.DLT`
+- **DLT Topic:** `fitquest.activities.DLT` (malformed events immediately, other failures after 3 retries; while PostgreSQL is down the consumer waits and resumes instead)
 - **Event Type Header:** `activity.completed`
 - **Schema Version:** `1.0.0`
 - **Trigger:** Emitted when a user finishes a workout online (`POST /activities/complete`) or flushes an offline workout (`POST /activities/sync`).
