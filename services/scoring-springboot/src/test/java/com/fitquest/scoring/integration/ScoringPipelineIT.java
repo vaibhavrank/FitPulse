@@ -1,6 +1,7 @@
 package com.fitquest.scoring.integration;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.entry;
 import static org.awaitility.Awaitility.await;
 
 import com.fasterxml.jackson.databind.JsonNode;
@@ -10,6 +11,7 @@ import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -68,6 +70,8 @@ class ScoringPipelineIT {
 
     private static final String TOPIC = "fitquest.activities";
     private static final String DLT = "fitquest.activities.DLT";
+    private static final String TERRITORIES = "fitquest.territories";
+    private static final String TERRITORIES_DLT = "fitquest.territories.DLT";
     private static final Duration TIMEOUT = Duration.ofSeconds(20);
 
     @Container
@@ -100,7 +104,9 @@ class ScoringPipelineIT {
             admin.createTopics(
                             List.of(
                                     new NewTopic(TOPIC, 3, (short) 1),
-                                    new NewTopic(DLT, 1, (short) 1)))
+                                    new NewTopic(DLT, 1, (short) 1),
+                                    new NewTopic(TERRITORIES, 3, (short) 1),
+                                    new NewTopic(TERRITORIES_DLT, 1, (short) 1)))
                     .all()
                     .get(30, TimeUnit.SECONDS);
         }
@@ -271,6 +277,60 @@ class ScoringPipelineIT {
         assertThat(dltRecordsForSquad()).isEmpty();
     }
 
+    @Test
+    void theLatestClaimControlsATerritoryWhateverOrderEventsArriveIn() throws Exception {
+        String rival = UUID.randomUUID().toString();
+        String activity = UUID.randomUUID().toString();
+        send(activity, event(activity, 10, "2026-12-20T09:00:00Z", "1.0.0"));
+        awaitProcessed(activity);
+
+        claim(squadId, "H3_a", "2026-12-20T10:00:00Z");
+        claim(squadId, "H3_b", "2026-12-20T10:00:00Z");
+        assertThat(controllers()).containsOnly(entry("H3_a", squadId), entry("H3_b", squadId));
+        assertThat(leaderboard().get("territories_controlled").asInt()).isEqualTo(2);
+
+        // The rival took one area later, and the other earlier but synced it late.
+        claim(rival, "H3_a", "2026-12-20T11:00:00Z");
+        claim(rival, "H3_b", "2026-12-20T08:00:00Z");
+        assertThat(controllers()).containsOnly(entry("H3_a", rival), entry("H3_b", squadId));
+        assertThat(leaderboard().get("territories_controlled").asInt()).isEqualTo(1);
+    }
+
+    @Test
+    void invalidTerritoryClaimsGoToTheirOwnDlt() throws Exception {
+        send(TERRITORIES, squadId, "bad-json", "{not json");
+        await().atMost(TIMEOUT).until(() -> recordsForSquad(TERRITORIES_DLT).size() == 1);
+        assertThat(dltRecordsForSquad()).isEmpty();
+    }
+
+    /** Claim a small square in a place of its own for each test squad, and wait for it. */
+    private void claim(String squad, String territoryId, String occurredAt) throws Exception {
+        String eventId = UUID.randomUUID().toString();
+        String event =
+                """
+                {"event_id":"%s","schema_version":"1.0.0","occurred_at":"%s","user_id":"%s",\
+                "squad_id":"%s","territory_id":"%s","polygon_coordinates":\
+                [[77.59,12.97],[77.60,12.97],[77.60,12.98],[77.59,12.98],[77.59,12.97]]}\
+                """
+                        .formatted(eventId, occurredAt, userId, squad, territoryId);
+        send(TERRITORIES, squad, eventId, event);
+        awaitProcessed(eventId);
+    }
+
+    private Map<String, String> controllers() {
+        ResponseEntity<JsonNode> response =
+                get("/api/v1/territories?west=77.5&south=12.9&east=77.7&north=13.1");
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        Map<String, String> controllers = new HashMap<>();
+        for (JsonNode territory : response.getBody()) {
+            assertThat(territory.get("boundary")).hasSize(5);
+            controllers.put(
+                    territory.get("territory_id").asText(), territory.get("squad_id").asText());
+        }
+        assertThat(get("/api/v1/territories?west=0&south=0&east=1&north=1").getBody()).isEmpty();
+        return controllers;
+    }
+
     private static DockerClient docker() {
         return POSTGRES.getDockerClient();
     }
@@ -306,7 +366,11 @@ class ScoringPipelineIT {
     }
 
     private void send(String eventId, String payload) throws Exception {
-        ProducerRecord<String, String> record = new ProducerRecord<>(TOPIC, squadId, payload);
+        send(TOPIC, squadId, eventId, payload);
+    }
+
+    private void send(String topic, String key, String eventId, String payload) throws Exception {
+        ProducerRecord<String, String> record = new ProducerRecord<>(topic, key, payload);
         record.headers().add("event_id", eventId.getBytes(StandardCharsets.UTF_8));
         kafkaTemplate.send(record).get(10, TimeUnit.SECONDS);
     }
@@ -332,13 +396,13 @@ class ScoringPipelineIT {
     }
 
     private ResponseEntity<JsonNode> getLeaderboard() {
+        return get("/api/v1/leaderboards/" + squadId);
+    }
+
+    private ResponseEntity<JsonNode> get(String url) {
         HttpHeaders headers = new HttpHeaders();
         headers.setBearerAuth(TestTokens.valid());
-        return rest.exchange(
-                "/api/v1/leaderboards/" + squadId,
-                HttpMethod.GET,
-                new HttpEntity<>(headers),
-                JsonNode.class);
+        return rest.exchange(url, HttpMethod.GET, new HttpEntity<>(headers), JsonNode.class);
     }
 
     private JsonNode leaderboard() {
@@ -359,7 +423,11 @@ class ScoringPipelineIT {
     }
 
     private List<ConsumerRecord<String, String>> dltRecordsForSquad() {
-        TopicPartition partition = new TopicPartition(DLT, 0);
+        return recordsForSquad(DLT);
+    }
+
+    private List<ConsumerRecord<String, String>> recordsForSquad(String dlt) {
+        TopicPartition partition = new TopicPartition(dlt, 0);
         List<ConsumerRecord<String, String>> found = new ArrayList<>();
         try (Consumer<String, String> consumer =
                 consumerFactory.createConsumer("it-" + UUID.randomUUID(), "it")) {

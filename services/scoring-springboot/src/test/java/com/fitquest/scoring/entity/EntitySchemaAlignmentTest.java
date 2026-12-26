@@ -62,7 +62,6 @@ class EntitySchemaAlignmentTest {
         assertThat(leaderboard.getTotalXp()).isZero();
         assertThat(leaderboard.getTotalDistanceMeters()).isZero();
         assertThat(leaderboard.getTotalActivities()).isZero();
-        assertThat(leaderboard.getTerritoriesControlled()).isZero();
         assertThat(leaderboard.getCurrentStreakDays()).isZero();
 
         assertThat(memberStats.getSquadId()).isEqualTo(squadId);

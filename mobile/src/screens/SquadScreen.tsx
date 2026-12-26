@@ -92,7 +92,10 @@ function SquadDetails({ userId, squad, header }: SquadDetailsProps) {
         <View style={styles.row}>
           <Stat label="Squad XP" value={String(board?.total_xp ?? 0)} />
           <Stat label="Workouts" value={String(board?.total_activities ?? 0)} />
+        </View>
+        <View style={styles.row}>
           <Stat label="Day streak" value={String(board?.current_streak_days ?? 0)} />
+          <Stat label="Territories" value={String(board?.territories_controlled ?? 0)} />
         </View>
       </Card>
       <ErrorText>{error}</ErrorText>

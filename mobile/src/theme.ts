@@ -6,4 +6,5 @@ export const colors = {
   text: '#0F172A',
   muted: '#526173',
   danger: '#B42318',
+  rival: '#C2410C',
 };

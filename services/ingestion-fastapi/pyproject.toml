@@ -14,6 +14,7 @@ dependencies = [
     "pyjwt>=2.10.0",
     "argon2-cffi>=23.1.0",
     "email-validator>=2.2.0",
+    "h3>=4.1.0",
 ]
 
 [project.optional-dependencies]
@@ -42,3 +43,6 @@ select = ["E", "F", "I", "UP", "B", "SIM"]
 python_version = "3.11"
 strict = true
 
+[[tool.mypy.overrides]]
+module = "h3"
+ignore_missing_imports = true

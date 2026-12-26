@@ -55,6 +55,7 @@ Every endpoint except `/health` and the first four needs an access token (`Autho
 Leaderboards and challenges need the same access token. Admin endpoints use `X-Admin-Api-Key`.
 
 - `GET /api/v1/leaderboards/{squadId}` — Ranked member stats & total squad XP.
+- `GET /api/v1/territories?west=&south=&east=&north=` — Up to 2,000 claimed areas in part of the map, with the squad that controls each.
 - `GET /api/v1/challenges/{squadId}/progress` — Active squad challenge progress & streaks.
 - `POST /api/v1/admin/dlt/replay` — Operator endpoint to replay remediated DLT records.
 - `GET /actuator/health` — Spring Boot liveness/readiness probe.

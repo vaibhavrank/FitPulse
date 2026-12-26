@@ -46,7 +46,11 @@ class KafkaConsumerConfigTest {
         ConsumerFactory<String, String> consumerFactory = config.consumerFactory(properties);
         KafkaTemplate<String, String> kafkaTemplate = mock(KafkaTemplate.class);
         DeadLetterPublishingRecoverer recoverer =
-                config.deadLetterPublishingRecoverer(kafkaTemplate, "fitquest.activities.DLT");
+                config.deadLetterPublishingRecoverer(
+                        kafkaTemplate,
+                        "fitquest.activities.DLT",
+                        "fitquest.territories",
+                        "fitquest.territories.DLT");
         DefaultErrorHandler errorHandler =
                 config.commonErrorHandler(recoverer, 1000L, 2.0, 3, 10000L);
 

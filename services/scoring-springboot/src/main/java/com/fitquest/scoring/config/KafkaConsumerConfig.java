@@ -50,15 +50,25 @@ public class KafkaConsumerConfig {
         return new DefaultKafkaConsumerFactory<>(props);
     }
 
-    /** Route dead-lettered records explicitly to partition 0 of the single-partition DLT topic. */
+    /** Route failed records to partition 0 of the single-partition DLT of their own topic. */
     @Bean
     public DeadLetterPublishingRecoverer deadLetterPublishingRecoverer(
             KafkaTemplate<String, String> kafkaTemplate,
             @Value("${fitquest.kafka.topics.activities-dlt:fitquest.activities.DLT}")
-                    String dltTopic) {
+                    String activitiesDlt,
+            @Value("${fitquest.kafka.topics.territories:fitquest.territories}")
+                    String territoriesTopic,
+            @Value("${fitquest.kafka.topics.territories-dlt:fitquest.territories.DLT}")
+                    String territoriesDlt) {
         DeadLetterPublishingRecoverer recoverer =
                 new DeadLetterPublishingRecoverer(
-                        kafkaTemplate, (record, ex) -> new TopicPartition(dltTopic, 0));
+                        kafkaTemplate,
+                        (record, ex) ->
+                                new TopicPartition(
+                                        record.topic().equals(territoriesTopic)
+                                                ? territoriesDlt
+                                                : activitiesDlt,
+                                        0));
         recoverer.setVerifyPartition(false);
         return recoverer;
     }

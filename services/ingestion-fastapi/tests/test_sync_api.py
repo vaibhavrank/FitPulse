@@ -3,6 +3,8 @@
 import json
 import uuid
 from collections.abc import Iterator
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -15,7 +17,9 @@ from app.geo import route_distance
 from app.main import create_app
 from app.models import ActivityRoute, OutboxEvent, RawActivity
 from app.producer import KafkaProducerWrapper
+from app.territories import claimed_cells
 from tests.conftest import InMemoryKafkaProducer, create_squad, sign_up
+from tests.test_territories import route, square
 
 # 0.001 degrees of latitude is 111.2 m; 40 seconds apart is an easy run.
 ROUTE = [[77.5946, 12.97 + step / 1000, step * 40] for step in range(11)]
@@ -184,3 +188,47 @@ def test_route_distance_skips_gps_jumps() -> None:
     assert route_distance([(179.999, 0, 0), (-179.999, 0, 60)], 10) == pytest.approx(
         222.4, abs=0.1
     )
+
+
+def test_synced_loop_publishes_one_contract_event_per_cell(
+    client: TestClient, squad_id: str, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    finished_at = datetime.now(UTC).replace(microsecond=0) - timedelta(hours=1)
+    points = route(*square(1500))
+    workout = {
+        "event_id": str(uuid.uuid4()),
+        "squad_id": squad_id,
+        "activity_type": "RUN",
+        "duration_seconds": 1300,
+        "occurred_at": finished_at.isoformat(),
+        "route": points,
+    }
+    for _ in range(2):
+        response = client.post(
+            "/api/v1/activities/sync", json={"activities": [workout]}
+        )
+        assert response.json()["results"][0]["status"] == "accepted", response.text
+
+    with sqlite_session_factory() as db:
+        events = db.scalars(
+            select(OutboxEvent).where(OutboxEvent.event_type == "territory.claimed")
+        ).all()
+    expected = claimed_cells(points, max_speed=10)
+    assert {e.payload["territory_id"] for e in events} == {f"H3_{c}" for c in expected}
+    assert len(events) == len(expected)
+
+    contract = json.loads(
+        (
+            Path(__file__).parents[3]
+            / "contracts/schemas/territory-claimed.v1.schema.json"
+        ).read_text()
+    )
+    payload = events[0].payload
+    assert set(payload) == set(contract["required"]) == set(contract["properties"])
+    ring = payload["polygon_coordinates"]
+    assert ring[0] == ring[-1] and len(ring) >= 7
+    assert events[0].topic == "fitquest.territories"
+    assert events[0].partition_key == squad_id
+    claimed_at = datetime.fromisoformat(payload["occurred_at"])
+    started_at = finished_at - timedelta(seconds=1300)
+    assert (claimed_at - started_at).total_seconds() == pytest.approx(1200, abs=6)

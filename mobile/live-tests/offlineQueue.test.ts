@@ -110,3 +110,47 @@ test('an expired access token is renewed and signing out works', async () => {
   await api.logout();
   await expect(api.squads()).rejects.toMatchObject({ status: 401 });
 });
+
+test('a closed loop gives its area to the squad', async () => {
+  const api = newApi();
+  const user = await signUp(api, 'Meera');
+  const squad = await api.createSquad('Territory test');
+  const store = new WorkoutStore(openTestDatabase());
+  const queue = new SyncQueue(store, api, () => user.id);
+
+  // A lap of a 1.2 km square at a random place, so that earlier runs do not matter.
+  const [longitude, latitude] = [Math.random() * 300 - 150, Math.random() * 60 - 30];
+  const corners = [[0, 0], [0.011, 0], [0.011, 0.011], [0, 0.011], [0, 0]];
+  const started_at = Date.now() - 2 * 60 * 60 * 1000;
+  const event_id = randomUUID();
+  store.start({ event_id, user_id: user.id, squad_id: squad.id, activity_type: 'RUN', started_at });
+  store.addPoints(
+    Array.from({ length: 401 }, (_, i) => {
+      const side = Math.min(3, Math.floor(i / 100));
+      const share = i / 100 - side;
+      const [a, b] = [corners[side], corners[side + 1]];
+      return {
+        longitude: longitude + a[0] + (b[0] - a[0]) * share,
+        latitude: latitude + a[1] + (b[1] - a[1]) * share,
+        timestamp: started_at + i * 4000,
+      };
+    }),
+  );
+  store.finish(event_id, 1600, 0);
+  expect(await queue.flush()).toBe('done');
+
+  const box = {
+    west: longitude - 0.01,
+    south: latitude - 0.01,
+    east: longitude + 0.02,
+    north: latitude + 0.02,
+  };
+  let claimed = await api.territories(box);
+  for (let attempt = 0; attempt < 60 && claimed.length < 5; attempt++) {
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    claimed = await api.territories(box);
+  }
+  expect(claimed.length).toBeGreaterThanOrEqual(5);
+  expect(new Set(claimed.map((area) => area.squad_id))).toEqual(new Set([squad.id]));
+  await waitForActivities(api, squad.id, 1);
+}, 60_000);
