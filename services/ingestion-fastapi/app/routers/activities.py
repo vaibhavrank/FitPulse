@@ -94,6 +94,9 @@ def complete_activity(
 
     db.add(raw_activity)
     db.add(outbox_event)
+    # Commit before returning: FastAPI may run yield-dependency teardown after the
+    # response is sent, which would acknowledge activities that failed to persist.
+    db.commit()
 
     response.headers["X-Trace-Id"] = trace_id
     response.headers["X-Correlation-Id"] = correlation_id

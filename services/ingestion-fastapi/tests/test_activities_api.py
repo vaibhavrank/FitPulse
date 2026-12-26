@@ -4,7 +4,7 @@ import uuid
 
 from confluent_kafka import KafkaException
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import event, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import Settings
@@ -121,6 +121,36 @@ def test_complete_activity_propagates_incoming_trace_headers(
     assert body["correlation_id"] == "corr-upstream-002"
     assert response.headers["X-Trace-Id"] == "trace-upstream-001"
     assert response.headers["X-Correlation-Id"] == "corr-upstream-002"
+
+
+def test_complete_activity_returns_500_when_commit_fails(
+    sqlite_session_factory: sessionmaker[Session],
+    fake_kafka_producer: InMemoryKafkaProducer,
+) -> None:
+    """A failed commit must never be acknowledged to the client as accepted."""
+
+    def _fail_commit(_session: Session) -> None:
+        raise RuntimeError("simulated commit failure")
+
+    payload = {
+        "user_id": str(uuid.uuid4()),
+        "squad_id": str(uuid.uuid4()),
+        "activity_type": "RUN",
+        "distance_meters": 1000.0,
+        "duration_seconds": 300,
+        "xp_earned": 100,
+        "occurred_at": "2026-12-15T00:00:00Z",
+    }
+    event.listen(sqlite_session_factory, "before_commit", _fail_commit)
+
+    app = _build_test_client(sqlite_session_factory, fake_kafka_producer).app
+    with TestClient(app, raise_server_exceptions=False) as client:
+        response = client.post("/api/v1/activities/complete", json=payload)
+
+    assert response.status_code == 500
+    with sqlite_session_factory() as session:
+        assert session.scalar(select(RawActivity)) is None
+        assert session.scalar(select(OutboxEvent)) is None
 
 
 def test_complete_activity_rejects_invalid_pydantic_payloads(
