@@ -80,7 +80,7 @@ The outbox worker sends up to 100 events at a time, waits for Kafka to confirm a
 
 | Schema | Written and read by | Tables |
 | :--- | :--- | :--- |
-| `ingestion` | `ingestion-service` only | `users`, `auth_sessions`, `squads`, `squad_members`, `raw_activities`, `outbox_events` |
+| `ingestion` | `ingestion-service` only | `users`, `auth_sessions`, `squads`, `squad_members`, `raw_activities`, `activity_routes`, `outbox_events` |
 | `scoring` | `scoring-service` only | `processed_events`, `squad_leaderboards`, `squad_member_stats` |
 
 The services share one PostgreSQL instance but never read each other's schema. Kafka is the only link between them. The shared instance is still a shared point of failure.

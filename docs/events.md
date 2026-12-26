@@ -17,6 +17,26 @@
 - **Trigger:** Emitted when a user finishes a workout online (`POST /activities/complete`) or flushes an offline workout (`POST /activities/sync`).
 - **Client Retries:** Clients should generate `event_id` once per workout and resend the same value on every retry. A repeat of the same activity returns the original `202` response and is not published again; reusing an `event_id` for different activity data returns `409`. If `event_id` is omitted the server generates one, and a retry counts as a new activity.
 
+#### Offline Sync
+`POST /api/v1/activities/sync` takes up to 50 workouts and publishes one event for each accepted workout, oldest first:
+
+```json
+{"activities": [{
+  "event_id": "550e8400-e29b-41d4-a716-446655440000",
+  "squad_id": "987fcdeb-51a2-43d7-9012-345678901234",
+  "activity_type": "RUN",
+  "duration_seconds": 300,
+  "occurred_at": "2026-12-10T12:30:00Z",
+  "route": [[77.5946, 12.970, 0], [77.5946, 12.975, 150], [77.5946, 12.980, 300]]
+}]}
+```
+
+- `route` holds 2 to 20,000 points as `[longitude, latitude, seconds since the start]`, in time order. The server calculates the distance from it and skips points that would need an impossible speed to reach. The route is stored but is not part of the event.
+- A workout without GPS sends `distance_meters` instead of `route`.
+- `event_id` is required. Sending a batch again is safe.
+- The answer is `200` with one result per workout, in the order sent. `accepted` includes repeats. `rejected` gives a `reason`: `invalid`, `not_a_member` or `event_id_conflict`. One rejected workout does not affect the others.
+- On any other status, the client keeps the whole batch and sends it again later.
+
 #### JSON Payload Specification
 | Field | Type | Required | Description |
 | :--- | :--- | :--- | :--- |

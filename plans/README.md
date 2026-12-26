@@ -15,3 +15,4 @@ Central directory for the 8-week roadmap, weekly implementation plans, and actio
 | **Week 6:** Load Testing & Documentation | [week_6_implementation_plan.md](./week-6/week_6_implementation_plan.md) | [week_6_actionable_task_checklist.md](./week-6/week_6_actionable_task_checklist.md) | Implemented (`load-tests/`, `docs/architecture.md`, `docs/adr/`, `docs/benchmarks.md`, `README.md`) |
 | **Remaining work, in order** | [remaining_work_plan.md](./remaining_work_plan.md) | — | Covers Weeks 7 and 8, plus login, speed, territories and challenges |
 | **Step 1:** Login, Squads & Server-Side XP | [implementation_plan.md](./step-1-login/implementation_plan.md) | [task_checklist.md](./step-1-login/task_checklist.md) | Implemented |
+| **Step 3:** Offline Sync | [implementation_plan.md](./step-3-offline-sync/implementation_plan.md) | — | Implemented |

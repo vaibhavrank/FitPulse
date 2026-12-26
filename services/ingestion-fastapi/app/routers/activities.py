@@ -1,38 +1,43 @@
 """Ingestion endpoints for completed physical activities."""
 
 import uuid
-from datetime import UTC, datetime
-from typing import Annotated
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Header, HTTPException, Response, status
+from pydantic import ValidationError
 from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
 
+from app.activity_store import ActivityConflictError, store_activity
 from app.dependencies import AppSettings, CurrentUserId, DbSession
-from app.models import OutboxEvent, OutboxStatus, RawActivity, SquadMember, as_utc
+from app.geo import route_distance
+from app.models import SquadMember
 from app.schemas import (
+    MAX_AVERAGE_SPEED,
     ActivityAcceptedResponse,
     ActivityCompletedEvent,
     ActivityCompleteRequest,
+    ActivitySyncRequest,
+    ActivitySyncResponse,
+    ActivitySyncResult,
+    RoutePoint,
+    SyncedActivity,
 )
 from app.xp import calculate_xp
 
 router = APIRouter(prefix="/api/v1/activities", tags=["activities"])
 
 
-def _is_same_activity(existing: RawActivity, event: ActivityCompletedEvent) -> bool:
-    """Return True when a stored activity matches a resubmitted event.
-
-    XP is left out: the server derives it, so a retry sent after a change to the XP
-    rules is still the same activity.
-    """
-    return (
-        existing.user_id == event.user_id
-        and existing.squad_id == event.squad_id
-        and existing.activity_type == event.activity_type.value
-        and existing.distance_meters == event.distance_meters
-        and existing.duration_seconds == event.duration_seconds
-        and as_utc(existing.occurred_at) == event.occurred_at
+def _to_event(
+    request: ActivityCompleteRequest, user_id: uuid.UUID
+) -> ActivityCompletedEvent:
+    """Combine a request with the server's own user ID and XP."""
+    return ActivityCompletedEvent.from_request(
+        request,
+        user_id=user_id,
+        xp_earned=calculate_xp(
+            request.activity_type, request.distance_meters, request.duration_seconds
+        ),
+        event_id=request.event_id,
     )
 
 
@@ -66,82 +71,131 @@ def complete_activity(
 
     trace_id = (x_trace_id or "").strip() or str(uuid.uuid4())
     correlation_id = (x_correlation_id or "").strip() or str(uuid.uuid4())
-    activity_id = uuid.uuid4()
-    event_id = payload.event_id or uuid.uuid4()
-
-    event = ActivityCompletedEvent.from_request(
-        payload,
-        user_id=user_id,
-        xp_earned=calculate_xp(
-            payload.activity_type, payload.distance_meters, payload.duration_seconds
-        ),
-        event_id=event_id,
-    )
-    event_payload = event.model_dump(mode="json")
-    now_iso = datetime.now(UTC).isoformat()
-
-    raw_activity = RawActivity(
-        id=activity_id,
-        event_id=event_id,
-        user_id=event.user_id,
-        squad_id=event.squad_id,
-        activity_type=event.activity_type.value,
-        distance_meters=event.distance_meters,
-        duration_seconds=event.duration_seconds,
-        xp_earned=event.xp_earned,
-        occurred_at=event.occurred_at,
-        trace_id=trace_id,
-        correlation_id=correlation_id,
-    )
-    outbox_event = OutboxEvent(
-        aggregate_type="activity",
-        aggregate_id=activity_id,
-        event_type="activity.completed",
-        topic=settings.kafka_topic,
-        partition_key=str(event.squad_id),
-        payload=event_payload,
-        headers={
-            "trace_id": trace_id,
-            "correlation_id": correlation_id,
-            "event_id": str(event_id),
-            "event_type": "activity.completed",
-            "schema_version": event.schema_version,
-            "occurred_at": event.occurred_at.isoformat(),
-            "timestamp": now_iso,
-        },
-        status=OutboxStatus.PENDING.value,
-    )
-
-    db.add(raw_activity)
-    db.add(outbox_event)
-    # Commit before returning: FastAPI may run yield-dependency teardown after the
-    # response is sent, which would acknowledge activities that failed to persist.
-    # The unique constraint on event_id also arbitrates between concurrent retries.
     try:
-        db.commit()
-    except IntegrityError:
-        db.rollback()
-        existing = db.scalar(
-            select(RawActivity).where(RawActivity.event_id == event_id)
+        activity = store_activity(
+            db,
+            _to_event(payload, user_id),
+            topic=settings.kafka_topic,
+            trace_id=trace_id,
+            correlation_id=correlation_id,
         )
-        if existing is None:
-            raise
-        if not _is_same_activity(existing, event):
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="event_id was already used for a different activity.",
-            ) from None
-        activity_id = existing.id
-        trace_id = existing.trace_id
-        correlation_id = existing.correlation_id
+    except ActivityConflictError:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="event_id was already used for a different activity.",
+        ) from None
 
-    response.headers["X-Trace-Id"] = trace_id
-    response.headers["X-Correlation-Id"] = correlation_id
+    # A retry reports the identifiers of the original submission.
+    response.headers["X-Trace-Id"] = activity.trace_id
+    response.headers["X-Correlation-Id"] = activity.correlation_id
 
     return ActivityAcceptedResponse(
-        activity_id=activity_id,
-        event_id=event_id,
-        trace_id=trace_id,
-        correlation_id=correlation_id,
-        occurred_at=event.occurred_at,
+        activity_id=activity.id,
+        event_id=activity.event_id,
+        trace_id=activity.trace_id,
+        correlation_id=activity.correlation_id,
+        occurred_at=payload.occurred_at,
+    )
+
+
+@router.post("/sync", response_model=ActivitySyncResponse)
+def sync_activities(
+    payload: ActivitySyncRequest,
+    user_id: CurrentUserId,
+    db: DbSession,
+    settings: AppSettings,
+    x_correlation_id: Annotated[
+        str | None, Header(alias="X-Correlation-Id", max_length=128)
+    ] = None,
+) -> ActivitySyncResponse:
+    """Store workouts that were finished offline.
+
+    Each workout succeeds or fails on its own, so one bad workout never blocks the
+    rest. Sending a batch again is safe: every event_id counts once.
+    """
+    correlation_id = (x_correlation_id or "").strip() or str(uuid.uuid4())
+    squad_ids = set(
+        db.scalars(select(SquadMember.squad_id).where(SquadMember.user_id == user_id))
+    )
+    results: list[ActivitySyncResult | None] = [None] * len(payload.activities)
+    ready: list[tuple[int, ActivityCompletedEvent, list[RoutePoint] | None]] = []
+
+    for index, item in enumerate(payload.activities):
+        try:
+            workout = SyncedActivity.model_validate(item)
+            event = _to_event(_measure(workout), user_id)
+        except ValidationError as exc:
+            results[index] = _rejected(_read_event_id(item), "invalid", _describe(exc))
+            continue
+        if workout.squad_id not in squad_ids:
+            results[index] = _rejected(
+                workout.event_id, "not_a_member", "You are not a member of this squad."
+            )
+            continue
+        ready.append((index, event, workout.route))
+
+    # Oldest first, because streaks count days in the order they are scored.
+    for index, event, route in sorted(ready, key=lambda entry: entry[1].occurred_at):
+        try:
+            activity = store_activity(
+                db,
+                event,
+                topic=settings.kafka_topic,
+                trace_id=str(uuid.uuid4()),
+                correlation_id=correlation_id,
+                route=route,
+            )
+        except ActivityConflictError:
+            results[index] = _rejected(
+                event.event_id,
+                "event_id_conflict",
+                "event_id was already used for a different activity.",
+            )
+            continue
+        results[index] = ActivitySyncResult(
+            event_id=activity.event_id,
+            status="accepted",
+            distance_meters=activity.distance_meters,
+            xp_earned=activity.xp_earned,
+        )
+    return ActivitySyncResponse(results=[result for result in results if result])
+
+
+def _measure(workout: SyncedActivity) -> ActivityCompleteRequest:
+    """Work out the distance and apply the same limits as a single submission."""
+    distance = workout.distance_meters
+    if workout.route is not None:
+        distance = route_distance(
+            workout.route, MAX_AVERAGE_SPEED[workout.activity_type]
+        )
+    return ActivityCompleteRequest.model_validate(
+        {
+            **workout.model_dump(exclude={"route", "distance_meters"}),
+            "distance_meters": distance,
+        }
+    )
+
+
+def _read_event_id(item: Any) -> uuid.UUID | None:
+    """Return the event_id of a workout that failed validation, if it has one."""
+    try:
+        return uuid.UUID(item["event_id"])
+    except (TypeError, KeyError, ValueError, AttributeError):
+        return None
+
+
+def _describe(error: ValidationError) -> str:
+    """Summarise the first problem in one line."""
+    first = error.errors(include_url=False, include_input=False)[0]
+    location = ".".join(str(part) for part in first["loc"])
+    return f"{location}: {first['msg']}" if location else str(first["msg"])
+
+
+def _rejected(
+    event_id: uuid.UUID | None,
+    reason: Literal["invalid", "not_a_member", "event_id_conflict"],
+    detail: str,
+) -> ActivitySyncResult:
+    return ActivitySyncResult(
+        event_id=event_id, status="rejected", reason=reason, detail=detail
     )

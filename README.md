@@ -57,6 +57,8 @@ curl -H "Authorization: Bearer $TOKEN" http://localhost:8080/api/v1/leaderboards
 
 Send the same activity again and the leaderboard does not change.
 
+Workouts finished offline go to `POST /api/v1/activities/sync`, up to 50 at a time with their GPS routes. The [event contract](docs/events.md#offline-sync) describes the format.
+
 | Address | What it is |
 | :--- | :--- |
 | http://localhost:8000/docs | Ingestion API reference |
@@ -67,11 +69,11 @@ Defaults work without configuration. To change ports or passwords, copy `.env.ex
 
 The default `JWT_SECRET` is public, so anyone could sign in as anyone. Set your own before other people can reach the services.
 
-**Upgrading a database created before login existed:** PostgreSQL runs the setup scripts only for a new database, so add the new tables once:
+**Upgrading an existing database:** PostgreSQL runs the setup scripts only for a new database. After updating the code, run them again to add missing tables. They change nothing that already exists:
 
 ```bash
 docker compose exec postgres sh -c \
-  'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f /docker-entrypoint-initdb.d/03_ingestion_auth.sql'
+  'cat /docker-entrypoint-initdb.d/*.sql | psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
 ```
 
 ## Test It
@@ -108,9 +110,9 @@ The limit on this machine is about 490–500 per second, at the edge of the road
 Weeks 1–6 of the [8-week roadmap](plans/README.md) and login are built. The [plan for the remaining work](plans/remaining_work_plan.md) lists what comes next. **This is not ready for production use:**
 
 - Sign-in attempts are not limited, and there is no email confirmation or password reset.
-- Distances are checked for plausibility only, so a client can still invent a believable workout.
+- Distances are calculated from GPS routes when one is sent, but a client can still invent a believable workout.
 - Territories exist only as an event contract and Kafka topics.
-- The Android app, offline sync and push notifications are planned for Weeks 7 and 8.
+- The Android app and push notifications are planned for Weeks 7 and 8.
 
 ## Documentation
 
