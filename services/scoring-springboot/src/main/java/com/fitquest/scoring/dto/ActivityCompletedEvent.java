@@ -9,7 +9,10 @@ import jakarta.validation.constraints.PositiveOrZero;
 import java.time.OffsetDateTime;
 import java.util.UUID;
 
-/** Canonical ActivityCompletedEvent v1.0.0 matching contracts/schemas/activity-completed.v1.schema.json. */
+/**
+ * Canonical ActivityCompletedEvent v1.0.0 matching
+ * contracts/schemas/activity-completed.v1.schema.json.
+ */
 @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
 public record ActivityCompletedEvent(
         @NotNull(message = "event_id is required") UUID eventId,

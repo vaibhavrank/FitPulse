@@ -49,7 +49,8 @@ class ActivityEventConsumerTest {
     void consumesValidJsonPropagatesMdcHeadersAndClearsMdcAfterward() {
         String eventId = "550e8400-e29b-41d4-a716-446655440000";
         String squadId = "987fcdeb-51a2-43d7-9012-345678901234";
-        String payload = """
+        String payload =
+                """
                 {
                   "event_id": "550e8400-e29b-41d4-a716-446655440000",
                   "schema_version": "1.0.0",
@@ -105,7 +106,8 @@ class ActivityEventConsumerTest {
 
     @Test
     void rejectsInvalidSchemaVersionAndStillClearsMdc() {
-        String payload = """
+        String payload =
+                """
                 {
                   "event_id": "550e8400-e29b-41d4-a716-446655440000",
                   "schema_version": "2.0.0",

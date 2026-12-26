@@ -1,0 +1,91 @@
+"""Integration tests against real PostgreSQL using the production init scripts."""
+
+import uuid
+from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, sessionmaker
+from testcontainers.community.postgres import PostgresContainer
+
+from app.config import Settings
+from app.db import create_db_engine
+from app.main import create_app
+from app.models import OutboxEvent, OutboxStatus, RawActivity
+from app.outbox_worker import OutboxWorker
+from app.producer import KafkaProducerWrapper
+from tests.conftest import InMemoryKafkaProducer
+
+pytestmark = pytest.mark.integration
+
+INIT_SCRIPTS = Path(__file__).parents[3] / "infra" / "postgres" / "init"
+
+
+@pytest.fixture(scope="module")
+def settings() -> Iterator[Settings]:
+    container = PostgresContainer(
+        "postgres:16-alpine",
+        username="fitquest_user",
+        password="fitquest_pass",
+        dbname="fitquest",
+    ).with_volume_mapping(str(INIT_SCRIPTS), "/docker-entrypoint-initdb.d", "ro")
+    with container as postgres:
+        yield Settings(
+            _env_file=None,  # type: ignore[call-arg]
+            postgres_host=postgres.get_container_host_ip(),
+            postgres_port=int(postgres.get_exposed_port(5432)),
+            outbox_poll_interval_seconds=60.0,
+        )
+
+
+@pytest.fixture
+def session_factory(settings: Settings) -> Iterator[sessionmaker[Session]]:
+    engine = create_db_engine(settings)
+    yield sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+    engine.dispose()
+
+
+def test_concurrent_retries_store_and_publish_activity_once(
+    settings: Settings,
+    session_factory: sessionmaker[Session],
+    fake_kafka_producer: InMemoryKafkaProducer,
+) -> None:
+    producer = KafkaProducerWrapper(settings=settings, producer=fake_kafka_producer)
+    app = create_app(
+        settings=settings, producer=producer, session_factory=session_factory
+    )
+    event_ids = [str(uuid.uuid4()) for _ in range(5)]
+
+    with TestClient(app) as client, ThreadPoolExecutor(10) as pool:
+        for event_id in event_ids:
+            payload = {
+                "event_id": event_id,
+                "user_id": str(uuid.uuid4()),
+                "squad_id": str(uuid.uuid4()),
+                "activity_type": "RUN",
+                "distance_meters": 5240.1,
+                "duration_seconds": 1680,
+                "xp_earned": 524,
+                "occurred_at": "2026-12-10T12:30:00.123456+05:30",
+            }
+            responses = list(
+                pool.map(
+                    lambda body: client.post("/api/v1/activities/complete", json=body),
+                    [payload] * 10,
+                )
+            )
+            assert {response.status_code for response in responses} == {202}
+            assert len({response.text for response in responses}) == 1
+
+    worker = OutboxWorker(producer, session_factory, settings)
+    while worker.process_pending_once():
+        pass
+
+    with session_factory() as session:
+        assert session.scalar(select(func.count(RawActivity.id))) == len(event_ids)
+        statuses = session.scalars(select(OutboxEvent.status)).all()
+        assert statuses == [OutboxStatus.PUBLISHED.value] * len(event_ids)
+    assert len(fake_kafka_producer.produced) == len(event_ids)

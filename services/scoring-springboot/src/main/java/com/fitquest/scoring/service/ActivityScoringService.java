@@ -40,7 +40,8 @@ public class ActivityScoringService {
     /**
      * Process an ActivityCompletedEvent atomically with effective-once deduplication.
      *
-     * @return {@code true} if the event mutated scoring state, {@code false} if skipped as duplicate
+     * @return {@code true} if the event mutated scoring state, {@code false} if skipped as
+     *     duplicate
      */
     @Transactional
     public boolean processActivityCompleted(ActivityCompletedEvent event) {

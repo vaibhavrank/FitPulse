@@ -75,12 +75,15 @@ class DltAdminControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].topic").value("fitquest.activities.DLT"))
                 .andExpect(jsonPath("$[0].partition").value(0))
-                .andExpect(jsonPath("$[0].exception_class").value("java.lang.IllegalArgumentException"));
+                .andExpect(
+                        jsonPath("$[0].exception_class")
+                                .value("java.lang.IllegalArgumentException"));
     }
 
     @Test
     void replayRejectsInvalidApiKeyWith401() throws Exception {
-        String validBody = """
+        String validBody =
+                """
                 {
                   "payload": {
                     "event_id": "550e8400-e29b-41d4-a716-446655440000",
@@ -108,7 +111,8 @@ class DltAdminControllerTest {
 
     @Test
     void replayRejectsInvalidPayloadWith400() throws Exception {
-        String invalidBody = """
+        String invalidBody =
+                """
                 {
                   "payload": {
                     "event_id": "550e8400-e29b-41d4-a716-446655440000",
@@ -152,7 +156,8 @@ class DltAdminControllerTest {
                                 "corr-replay-1",
                                 replayedAt));
 
-        String validBody = """
+        String validBody =
+                """
                 {
                   "payload": {
                     "event_id": "550e8400-e29b-41d4-a716-446655440000",

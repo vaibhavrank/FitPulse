@@ -47,7 +47,8 @@ class KafkaConsumerConfigTest {
         KafkaTemplate<String, String> kafkaTemplate = mock(KafkaTemplate.class);
         DeadLetterPublishingRecoverer recoverer =
                 config.deadLetterPublishingRecoverer(kafkaTemplate, "fitquest.activities.DLT");
-        DefaultErrorHandler errorHandler = config.commonErrorHandler(recoverer, 1000L, 2.0, 3);
+        DefaultErrorHandler errorHandler =
+                config.commonErrorHandler(recoverer, 1000L, 2.0, 3, 10000L);
 
         ConcurrentKafkaListenerContainerFactory<String, String> containerFactory =
                 config.kafkaListenerContainerFactory(consumerFactory, errorHandler);

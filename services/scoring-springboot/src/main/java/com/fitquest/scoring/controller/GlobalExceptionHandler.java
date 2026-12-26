@@ -46,8 +46,11 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(status)
                 .body(
                         Map.of(
-                                "error", error,
-                                "message", message != null ? message : "",
-                                "timestamp", OffsetDateTime.now(ZoneOffset.UTC)));
+                                "error",
+                                error,
+                                "message",
+                                message != null ? message : "",
+                                "timestamp",
+                                OffsetDateTime.now(ZoneOffset.UTC)));
     }
 }

@@ -1,5 +1,6 @@
 package com.fitquest.scoring.config;
 
+import com.fitquest.scoring.consumer.DatabaseUnavailableException;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
@@ -25,6 +26,7 @@ import org.springframework.kafka.listener.DeadLetterPublishingRecoverer;
 import org.springframework.kafka.listener.DefaultErrorHandler;
 import org.springframework.kafka.listener.RetryListener;
 import org.springframework.kafka.support.ExponentialBackOffWithMaxRetries;
+import org.springframework.util.backoff.ExponentialBackOff;
 
 /** Kafka consumer configuration expecting raw UTF-8 JSON payloads with DLT error handling. */
 @Configuration
@@ -64,20 +66,29 @@ public class KafkaConsumerConfig {
     /**
      * Configure exponential backoff retries (1s, 2s, 4s) for transient failures while routing
      * non-retryable contract/JSON errors (IllegalArgumentException) immediately to the DLT.
+     *
+     * <p>While PostgreSQL is unavailable the same record is retried without limit, so the consumer
+     * waits at its current offset instead of dead-lettering valid events. Each wait must stay well
+     * below max.poll.interval.ms, because the consumer does not poll during it.
      */
     @Bean
     public DefaultErrorHandler commonErrorHandler(
             DeadLetterPublishingRecoverer recoverer,
             @Value("${fitquest.kafka.retry.initial-interval-ms:1000}") long initialIntervalMs,
             @Value("${fitquest.kafka.retry.multiplier:2.0}") double multiplier,
-            @Value("${fitquest.kafka.retry.max-retries:3}") int maxRetries) {
-        ExponentialBackOffWithMaxRetries backOff =
-                new ExponentialBackOffWithMaxRetries(maxRetries);
+            @Value("${fitquest.kafka.retry.max-retries:3}") int maxRetries,
+            @Value("${fitquest.kafka.retry.outage-max-interval-ms:10000}")
+                    long outageMaxIntervalMs) {
+        ExponentialBackOffWithMaxRetries backOff = new ExponentialBackOffWithMaxRetries(maxRetries);
         backOff.setInitialInterval(initialIntervalMs);
         backOff.setMultiplier(multiplier);
 
         DefaultErrorHandler errorHandler = new DefaultErrorHandler(recoverer, backOff);
         errorHandler.addNotRetryableExceptions(IllegalArgumentException.class);
+        ExponentialBackOff outageBackOff = new ExponentialBackOff(initialIntervalMs, multiplier);
+        outageBackOff.setMaxInterval(outageMaxIntervalMs);
+        errorHandler.setBackOffFunction(
+                (record, ex) -> ex instanceof DatabaseUnavailableException ? outageBackOff : null);
         errorHandler.setRetryListeners(buildRetryListener());
         return errorHandler;
     }
