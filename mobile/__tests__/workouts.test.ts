@@ -1,0 +1,68 @@
+import { WorkoutStore } from '../src/db/workouts';
+import { routeDistance, thinRoute } from '../src/geo';
+import type { RoutePoint } from '../src/types';
+import { openTestDatabase } from '../test-support/sqlite';
+
+const START = 1_800_000_000_000;
+const workout = (event_id: string) => ({
+  event_id,
+  user_id: 'user',
+  squad_id: 'squad',
+  activity_type: 'RUN' as const,
+  started_at: START,
+});
+const at = (seconds: number) => ({
+  longitude: 77,
+  latitude: 28 + seconds * 1e-5,
+  timestamp: START + seconds * 1000,
+});
+
+test('a workout and its route survive the app being closed', () => {
+  const db = openTestDatabase();
+  const before = new WorkoutStore(db);
+  before.start(workout('a'));
+  before.addPoints([at(0), at(3)]);
+
+  const after = new WorkoutStore(db);
+  after.addPoints([at(6)]);
+
+  expect(after.current()?.event_id).toBe('a');
+  expect(after.points('a').map((point) => point[2])).toEqual([0, 3, 6]);
+});
+
+test('positions from before the start, repeated or out of order are skipped', () => {
+  const store = new WorkoutStore(openTestDatabase());
+  store.start(workout('a'));
+  store.addPoints([at(-5), at(2), at(2), at(1), at(4)]);
+  expect(store.points('a').map((point) => point[2])).toEqual([2, 4]);
+
+  store.finish('a', 5, 0);
+  store.addPoints([at(6)]);
+  expect(store.points('a')).toHaveLength(2);
+});
+
+test('only one workout can be in progress', () => {
+  const store = new WorkoutStore(openTestDatabase());
+  store.start(workout('a'));
+  expect(() => store.start(workout('b'))).toThrow();
+});
+
+test('distance ignores GPS jumps', () => {
+  // 0.0001 degrees of latitude are 11.1 m.
+  const route: RoutePoint[] = [
+    [77, 28, 0],
+    [77, 28.0001, 4],
+    [77, 28.5, 5],
+    [77, 28.0002, 8],
+  ];
+  expect(routeDistance(route, 'RUN')).toBeCloseTo(22.2, 1);
+});
+
+test('long routes are thinned evenly and keep both ends', () => {
+  const route = Array.from({ length: 50_000 }, (_, i): RoutePoint => [77, 28, i]);
+  const thinned = thinRoute(route, 20_000);
+  expect(thinned).toHaveLength(20_000);
+  expect(thinned[0]).toBe(route[0]);
+  expect(thinned.at(-1)).toBe(route.at(-1));
+  expect(new Set(thinned).size).toBe(20_000);
+});

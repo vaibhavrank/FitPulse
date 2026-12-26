@@ -1,6 +1,6 @@
 # FitQuest (FitPulse)
 
-A squad fitness backend. People submit workouts, and squads earn XP, build streaks and compete on leaderboards. A Python service accepts activities, Kafka carries them, and a Java service does the scoring, so slow scoring never holds up a submission.
+A squad fitness app and its backend. People submit workouts, and squads earn XP, build streaks and compete on leaderboards. A Python service accepts activities, Kafka carries them, and a Java service does the scoring, so slow scoring never holds up a submission.
 
 ```mermaid
 flowchart LR
@@ -65,6 +65,8 @@ Workouts finished offline go to `POST /api/v1/activities/sync`, up to 50 at a ti
 | http://localhost:8080/actuator/health | Scoring service health |
 | http://localhost:8090 | Kafka UI, after `docker compose up -d kafka-ui` |
 
+To use it from a phone, see the [Android app](mobile/README.md).
+
 Defaults work without configuration. To change ports or passwords, copy `.env.example` to `.env`. `docker compose down` stops everything and keeps the data.
 
 The default `JWT_SECRET` is public, so anyone could sign in as anyone. Set your own before other people can reach the services.
@@ -89,6 +91,12 @@ pytest -m integration
 cd services/scoring-springboot
 mvn test
 mvn verify
+
+# Android app: type check and unit tests
+cd mobile
+npm install
+npm run typecheck
+npm test
 ```
 
 GitHub Actions runs all of these on every pull request, then builds the images and checks the whole stack end to end.
@@ -107,12 +115,12 @@ The limit on this machine is about 490–500 per second, at the edge of the road
 
 ## Project Status
 
-Weeks 1–6 of the [8-week roadmap](plans/README.md) and login are built. The [plan for the remaining work](plans/remaining_work_plan.md) lists what comes next. **This is not ready for production use:**
+Weeks 1–6 of the [8-week roadmap](plans/README.md), login, offline sync and the [Android app](mobile/README.md) are built. The [plan for the remaining work](plans/remaining_work_plan.md) lists what comes next. **This is not ready for production use:**
 
 - Sign-in attempts are not limited, and there is no email confirmation or password reset.
 - Distances are calculated from GPS routes when one is sent, but a client can still invent a believable workout.
 - Territories exist only as an event contract and Kafka topics.
-- The Android app and push notifications are planned for Weeks 7 and 8.
+- The Android app has not been tried on a phone yet, and there is no installable build. Push notifications are planned.
 
 ## Documentation
 
@@ -122,6 +130,7 @@ Weeks 1–6 of the [8-week roadmap](plans/README.md) and login are built. The [p
 | [docs/adr/](docs/adr/) | Architecture decision records |
 | [docs/benchmarks.md](docs/benchmarks.md) | Load test results and how to repeat them |
 | [docs/events.md](docs/events.md) | Event contracts |
+| [mobile/README.md](mobile/README.md) | Running and testing the Android app |
 | [SPECIFICATION.md](SPECIFICATION.md) | Services, topics and API surface, including planned endpoints |
 | [CONSTITUTION.md](CONSTITUTION.md) | Engineering principles |
 | [docs/ubuntu_setup.md](docs/ubuntu_setup.md) | Setting up a fresh Ubuntu machine |

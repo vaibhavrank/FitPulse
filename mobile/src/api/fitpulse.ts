@@ -1,0 +1,101 @@
+import type { ActivityType, RoutePoint, Squad, User } from '../types';
+import { ApiClient, ApiError, type Tokens } from './client';
+
+export interface SyncItem {
+  event_id: string;
+  squad_id: string;
+  activity_type: ActivityType;
+  duration_seconds: number;
+  occurred_at: string;
+  route?: RoutePoint[];
+  distance_meters?: number;
+}
+
+export interface SyncResult {
+  event_id: string | null;
+  status: 'accepted' | 'rejected';
+  distance_meters: number | null;
+  xp_earned: number | null;
+  detail: string | null;
+}
+
+export interface Leaderboard {
+  total_xp: number;
+  total_activities: number;
+  current_streak_days: number;
+  members: { rank: number; user_id: string; total_xp: number; activities_count: number }[];
+}
+
+/** Every FitPulse endpoint that the app uses. */
+export class FitPulseApi {
+  constructor(
+    readonly client: ApiClient,
+    private readonly apiUrl: string,
+    private readonly scoringUrl: string,
+  ) {}
+
+  register(email: string, password: string, displayName: string): Promise<User> {
+    return this.startSession('register', { email, password, display_name: displayName });
+  }
+
+  login(email: string, password: string): Promise<User> {
+    return this.startSession('login', { email, password });
+  }
+
+  private async startSession(path: 'login' | 'register', body: object): Promise<User> {
+    const tokens = await this.post<Tokens>(`/auth/${path}`, body);
+    await this.client.setTokens(tokens);
+    try {
+      return await this.get<User>('/auth/me');
+    } catch (error) {
+      await this.client.setTokens(null);
+      throw error;
+    }
+  }
+
+  async logout(): Promise<void> {
+    const token = this.client.refreshToken;
+    await this.client.setTokens(null);
+    // Signing out must work offline too; the server session then expires by itself.
+    if (token) await this.post('/auth/logout', { refresh_token: token }).catch(() => {});
+  }
+
+  squads = () => this.get<Squad[]>('/squads');
+  createSquad = (name: string) => this.post<Squad>('/squads', { name });
+  joinSquad = (code: string) => this.post<Squad>('/squads/join', { invite_code: code });
+
+  async memberNames(squadId: string): Promise<Map<string, string>> {
+    const members = await this.get<{ user_id: string; display_name: string }[]>(
+      `/squads/${squadId}/members`,
+    );
+    return new Map(members.map((member) => [member.user_id, member.display_name]));
+  }
+
+  /** Returns null until the squad has its first scored activity. */
+  async leaderboard(squadId: string): Promise<Leaderboard | null> {
+    try {
+      return await this.client.request<Leaderboard>(
+        `${this.scoringUrl}/api/v1/leaderboards/${squadId}`,
+      );
+    } catch (error) {
+      if (error instanceof ApiError && error.status === 404) return null;
+      throw error;
+    }
+  }
+
+  async sync(activities: SyncItem[]): Promise<SyncResult[]> {
+    const response = await this.client.request<{ results: SyncResult[] }>(
+      `${this.apiUrl}/api/v1/activities/sync`,
+      { method: 'POST', body: { activities }, timeoutMs: 60_000 },
+    );
+    return response.results;
+  }
+
+  private get<T>(path: string): Promise<T> {
+    return this.client.request<T>(`${this.apiUrl}/api/v1${path}`);
+  }
+
+  private post<T>(path: string, body: object): Promise<T> {
+    return this.client.request<T>(`${this.apiUrl}/api/v1${path}`, { method: 'POST', body });
+  }
+}

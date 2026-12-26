@@ -45,6 +45,7 @@ Every endpoint except `/health` and the first four needs an access token (`Autho
 - `GET /api/v1/auth/me` — Profile of the signed-in user.
 - `POST /api/v1/squads`, `GET /api/v1/squads` — Create a squad; list your own.
 - `POST /api/v1/squads/join` — Join a squad by invite code.
+- `GET /api/v1/squads/{squadId}/members` — Names of a squad's members, for its members only.
 - `POST /api/v1/activities/complete` — Real-time single activity completion for a squad the user belongs to. The user comes from the token and XP is calculated by the server. Accepts an optional client-generated `event_id` (UUIDv4) as an idempotency key.
 - `POST /api/v1/activities/sync` — Up to 50 workouts finished offline, each with a GPS route or a distance. Returns one result per workout.
 - `POST /api/v1/devices/register` — Register Android FCM device token.

@@ -1,0 +1,58 @@
+{
+  "name": "fitpulse-mobile",
+  "version": "0.1.0",
+  "main": "index.ts",
+  "dependencies": {
+    "@reduxjs/toolkit": "^2.17.0",
+    "expo": "~58.1.5",
+    "expo-build-properties": "~58.0.12",
+    "expo-constants": "~58.0.16",
+    "expo-crypto": "~58.0.9",
+    "expo-location": "~58.0.24",
+    "expo-network": "~58.0.6",
+    "expo-secure-store": "~58.0.4",
+    "expo-sqlite": "~58.0.20",
+    "expo-status-bar": "~58.0.6",
+    "expo-task-manager": "~58.0.17",
+    "react": "19.3.0",
+    "react-native": "0.88.2",
+    "react-native-safe-area-context": "~5.11.1",
+    "react-native-webview": "14.0.1",
+    "react-redux": "^9.3.3"
+  },
+  "devDependencies": {
+    "@types/jest": "^30.0.0",
+    "@types/node": "^22.20.8",
+    "@types/react": "~19.3.0",
+    "babel-jest": "^30.5.2",
+    "babel-preset-expo": "~58.0.32",
+    "jest": "^30.5.2",
+    "leaflet": "^1.9.4",
+    "typescript": "~6.0.3"
+  },
+  "scripts": {
+    "postinstall": "node scripts/bundle-leaflet.js",
+    "start": "expo start --dev-client",
+    "android": "expo run:android",
+    "typecheck": "tsc --noEmit",
+    "test": "jest",
+    "test:live": "jest --testMatch '**/live-tests/**/*.test.ts'"
+  },
+  "private": true,
+  "jest": {
+    "testEnvironment": "node",
+    "testMatch": [
+      "**/__tests__/**/*.test.ts"
+    ],
+    "transform": {
+      "\\.ts$": [
+        "babel-jest",
+        {
+          "presets": [
+            "babel-preset-expo"
+          ]
+        }
+      ]
+    }
+  }
+}
