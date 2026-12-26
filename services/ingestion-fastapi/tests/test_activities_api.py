@@ -2,6 +2,7 @@
 
 import uuid
 
+import pytest
 from confluent_kafka import KafkaException
 from fastapi.testclient import TestClient
 from sqlalchemy import event, select
@@ -11,7 +12,7 @@ from app.config import Settings
 from app.main import create_app
 from app.models import OutboxEvent, OutboxStatus, RawActivity
 from app.producer import KafkaProducerWrapper
-from tests.conftest import InMemoryKafkaProducer
+from tests.conftest import InMemoryKafkaProducer, create_squad, sign_up
 
 
 def _build_test_client(
@@ -32,23 +33,26 @@ def _build_test_client(
     return TestClient(app)
 
 
+def _join_new_squad(client: TestClient) -> str:
+    """Sign the client in as a new user and return the ID of their new squad."""
+    client.headers.update(sign_up(client))
+    return create_squad(client, {})["id"]
+
+
 def test_complete_activity_persists_raw_and_outbox_with_generated_headers(
     sqlite_session_factory: sessionmaker[Session],
     fake_kafka_producer: InMemoryKafkaProducer,
 ) -> None:
-    user_id = str(uuid.uuid4())
-    squad_id = str(uuid.uuid4())
-    payload = {
-        "user_id": user_id,
-        "squad_id": squad_id,
+    payload: dict[str, object] = {
         "activity_type": "RUN",
         "distance_meters": 5240.5,
         "duration_seconds": 1680,
-        "xp_earned": 524,
         "occurred_at": "2026-12-15T00:00:00Z",
     }
 
     with _build_test_client(sqlite_session_factory, fake_kafka_producer) as client:
+        payload["squad_id"] = squad_id = _join_new_squad(client)
+        user_id = client.get("/api/v1/auth/me").json()["id"]
         response = client.post("/api/v1/activities/complete", json=payload)
 
     assert response.status_code == 202
@@ -75,6 +79,7 @@ def test_complete_activity_persists_raw_and_outbox_with_generated_headers(
         assert raw is not None
         assert str(raw.user_id) == user_id
         assert str(raw.squad_id) == squad_id
+        assert raw.xp_earned == 524
         assert raw.trace_id == body["trace_id"]
         assert raw.correlation_id == body["correlation_id"]
 
@@ -84,6 +89,8 @@ def test_complete_activity_persists_raw_and_outbox_with_generated_headers(
         assert outbox.event_type == "activity.completed"
         assert outbox.payload["schema_version"] == "1.0.0"
         assert outbox.payload["event_id"] == body["event_id"]
+        assert outbox.payload["user_id"] == user_id
+        assert outbox.payload["xp_earned"] == 524
         assert outbox.headers["trace_id"] == body["trace_id"]
         assert outbox.headers["correlation_id"] == body["correlation_id"]
         assert outbox.headers["event_id"] == body["event_id"]
@@ -94,13 +101,10 @@ def test_complete_activity_propagates_incoming_trace_headers(
     sqlite_session_factory: sessionmaker[Session],
     fake_kafka_producer: InMemoryKafkaProducer,
 ) -> None:
-    payload = {
-        "user_id": str(uuid.uuid4()),
-        "squad_id": str(uuid.uuid4()),
+    payload: dict[str, object] = {
         "activity_type": "CYCLING",
         "distance_meters": 12000.0,
         "duration_seconds": 1800,
-        "xp_earned": 900,
         "occurred_at": "2026-12-15T01:15:00+05:30",
     }
     headers = {
@@ -109,6 +113,7 @@ def test_complete_activity_propagates_incoming_trace_headers(
     }
 
     with _build_test_client(sqlite_session_factory, fake_kafka_producer) as client:
+        payload["squad_id"] = _join_new_squad(client)
         response = client.post(
             "/api/v1/activities/complete",
             json=payload,
@@ -132,19 +137,16 @@ def test_complete_activity_returns_500_when_commit_fails(
     def _fail_commit(_session: Session) -> None:
         raise RuntimeError("simulated commit failure")
 
-    payload = {
-        "user_id": str(uuid.uuid4()),
-        "squad_id": str(uuid.uuid4()),
+    payload: dict[str, object] = {
         "activity_type": "RUN",
         "distance_meters": 1000.0,
         "duration_seconds": 300,
-        "xp_earned": 100,
         "occurred_at": "2026-12-15T00:00:00Z",
     }
-    event.listen(sqlite_session_factory, "before_commit", _fail_commit)
-
     app = _build_test_client(sqlite_session_factory, fake_kafka_producer).app
     with TestClient(app, raise_server_exceptions=False) as client:
+        payload["squad_id"] = _join_new_squad(client)
+        event.listen(sqlite_session_factory, "before_commit", _fail_commit)
         response = client.post("/api/v1/activities/complete", json=payload)
 
     assert response.status_code == 500
@@ -159,35 +161,30 @@ def test_complete_activity_rejects_invalid_pydantic_payloads(
 ) -> None:
     invalid_cases = [
         {
-            "user_id": "not-a-uuid",
-            "squad_id": str(uuid.uuid4()),
+            "squad_id": "not-a-uuid",
             "activity_type": "RUN",
             "distance_meters": 100.0,
             "duration_seconds": 60,
-            "xp_earned": 10,
             "occurred_at": "2026-12-15T00:00:00Z",
         },
         {
-            "user_id": str(uuid.uuid4()),
             "squad_id": str(uuid.uuid4()),
             "activity_type": "SWIM",
             "distance_meters": 100.0,
             "duration_seconds": 60,
-            "xp_earned": 10,
             "occurred_at": "2026-12-15T00:00:00Z",
         },
         {
-            "user_id": str(uuid.uuid4()),
             "squad_id": str(uuid.uuid4()),
             "activity_type": "HIIT",
             "distance_meters": -5.0,
             "duration_seconds": 0,
-            "xp_earned": -1,
             "occurred_at": "2026-12-15T00:00:00Z",
         },
     ]
 
     with _build_test_client(sqlite_session_factory, fake_kafka_producer) as client:
+        _join_new_squad(client)
         for bad_payload in invalid_cases:
             response = client.post("/api/v1/activities/complete", json=bad_payload)
             assert response.status_code == 422
@@ -231,12 +228,9 @@ def test_health_endpoint_reports_ok_and_degraded(
 def _activity_payload(**overrides: object) -> dict[str, object]:
     return {
         "event_id": str(uuid.uuid4()),
-        "user_id": str(uuid.uuid4()),
-        "squad_id": str(uuid.uuid4()),
         "activity_type": "RUN",
         "distance_meters": 5240.5,
         "duration_seconds": 1680,
-        "xp_earned": 524,
         "occurred_at": "2026-12-15T00:00:00.123456Z",
         **overrides,
     }
@@ -249,6 +243,7 @@ def test_complete_activity_retry_with_same_event_id_is_idempotent(
     payload = _activity_payload()
 
     with _build_test_client(sqlite_session_factory, fake_kafka_producer) as client:
+        payload["squad_id"] = _join_new_squad(client)
         first = client.post("/api/v1/activities/complete", json=payload)
         retry = client.post(
             "/api/v1/activities/complete",
@@ -275,15 +270,16 @@ def test_complete_activity_rejects_event_id_reused_for_different_activity(
     payload = _activity_payload()
 
     with _build_test_client(sqlite_session_factory, fake_kafka_producer) as client:
+        payload["squad_id"] = _join_new_squad(client)
         first = client.post("/api/v1/activities/complete", json=payload)
         conflict = client.post(
-            "/api/v1/activities/complete", json={**payload, "xp_earned": 9999}
+            "/api/v1/activities/complete", json={**payload, "duration_seconds": 1700}
         )
 
     assert first.status_code == 202
     assert conflict.status_code == 409
     with sqlite_session_factory() as session:
-        assert session.scalars(select(RawActivity)).one().xp_earned == 524
+        assert session.scalars(select(RawActivity)).one().duration_seconds == 1680
         assert len(session.scalars(select(OutboxEvent)).all()) == 1
 
 
@@ -295,8 +291,61 @@ def test_complete_activity_without_event_id_creates_distinct_activities(
     del payload["event_id"]
 
     with _build_test_client(sqlite_session_factory, fake_kafka_producer) as client:
+        payload["squad_id"] = _join_new_squad(client)
         first = client.post("/api/v1/activities/complete", json=payload)
         second = client.post("/api/v1/activities/complete", json=payload)
 
     assert first.status_code == second.status_code == 202
     assert first.json()["event_id"] != second.json()["event_id"]
+
+
+def test_complete_activity_requires_sign_in_and_squad_membership(
+    sqlite_session_factory: sessionmaker[Session],
+    fake_kafka_producer: InMemoryKafkaProducer,
+) -> None:
+    with _build_test_client(sqlite_session_factory, fake_kafka_producer) as client:
+        squad = create_squad(client, sign_up(client))
+        payload = _activity_payload(squad_id=squad["id"])
+        url = "/api/v1/activities/complete"
+
+        assert client.post(url, json=payload).status_code == 401
+        bad_token = {"Authorization": "Bearer nonsense"}
+        assert client.post(url, json=payload, headers=bad_token).status_code == 401
+
+        outsider = sign_up(client)
+        assert client.post(url, json=payload, headers=outsider).status_code == 403
+
+        client.post(
+            "/api/v1/squads/join",
+            json={"invite_code": squad["invite_code"]},
+            headers=outsider,
+        )
+        assert client.post(url, json=payload, headers=outsider).status_code == 202
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"user_id": "123e4567-e89b-42d3-a456-426614174001"},
+        {"xp_earned": 9999},
+        {"distance_meters": 20_000, "duration_seconds": 60},
+        {"duration_seconds": 86_401},
+        {"occurred_at": "2999-01-01T00:00:00Z"},
+    ],
+    ids=["other user", "own XP", "impossible speed", "over a day", "future"],
+)
+def test_complete_activity_rejects_cheating(
+    overrides: dict[str, object],
+    sqlite_session_factory: sessionmaker[Session],
+    fake_kafka_producer: InMemoryKafkaProducer,
+) -> None:
+    with _build_test_client(sqlite_session_factory, fake_kafka_producer) as client:
+        payload = _activity_payload(squad_id=_join_new_squad(client))
+        valid = client.post("/api/v1/activities/complete", json=payload)
+        cheat = client.post(
+            "/api/v1/activities/complete",
+            json={**payload, "event_id": str(uuid.uuid4()), **overrides},
+        )
+
+    assert valid.status_code == 202
+    assert cheat.status_code == 422

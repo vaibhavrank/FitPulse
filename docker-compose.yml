@@ -115,6 +115,8 @@ services:
       OUTBOX_BATCH_SIZE: ${OUTBOX_BATCH_SIZE:-100}
       # Number of API processes. Uvicorn reads this variable itself.
       WEB_CONCURRENCY: ${INGESTION_PROCESSES:-3}
+      # The default is public. Set your own on any machine that others can reach.
+      JWT_SECRET: ${JWT_SECRET:-fitquest-local-only-signing-key-change-me}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3)"]
       interval: 10s
@@ -151,6 +153,7 @@ services:
       KAFKA_ACTIVITIES_DLT_TOPIC: ${KAFKA_ACTIVITIES_DLT_TOPIC:-fitquest.activities.DLT}
       KAFKA_CONSUMER_GROUP_ID: ${KAFKA_CONSUMER_GROUP_ID:-fitquest-scoring-group}
       ADMIN_API_KEY: ${ADMIN_API_KEY:-fitquest-local-admin-key}
+      JWT_SECRET: ${JWT_SECRET:-fitquest-local-only-signing-key-change-me}
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/actuator/health || exit 1"]
       interval: 10s

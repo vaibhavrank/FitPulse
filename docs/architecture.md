@@ -9,12 +9,14 @@ flowchart TB
     client([Client])
 
     subgraph ingestion["ingestion-service (Python, FastAPI) :8000"]
+        auth["Sign-in and squads"]
         api["POST /api/v1/activities/complete"]
         worker["Outbox worker"]
     end
 
     subgraph pg["PostgreSQL 16"]
         subgraph ing_schema["schema: ingestion"]
+            accounts[("users, auth_sessions<br/>squads, squad_members")]
             raw[("raw_activities")]
             outbox[("outbox_events")]
         end
@@ -35,7 +37,10 @@ flowchart TB
         admin["Admin DLT inspect and replay"]
     end
 
-    client -->|"1. submit activity"| api
+    client -->|"sign in, join squad"| auth
+    auth --> accounts
+    client -->|"1. submit activity with token"| api
+    api -->|"check membership"| accounts
     api -->|"2. one transaction"| raw
     api -->|"2. one transaction"| outbox
     outbox -->|"3. poll PENDING rows"| worker
@@ -50,7 +55,7 @@ flowchart TB
     read -->|"7. query"| client
 ```
 
-The API answers `202` after step 2. Scores therefore lag behind submissions; [benchmarks.md](./benchmarks.md) shows by how much.
+Tokens are signed by the ingestion service and checked by both services with a shared secret, so neither calls the other. The API answers `202` after step 2. Scores therefore lag behind submissions; [benchmarks.md](./benchmarks.md) shows by how much.
 
 ## Partitioning
 
@@ -75,7 +80,7 @@ The outbox worker sends up to 100 events at a time, waits for Kafka to confirm a
 
 | Schema | Written and read by | Tables |
 | :--- | :--- | :--- |
-| `ingestion` | `ingestion-service` only | `raw_activities`, `outbox_events` |
+| `ingestion` | `ingestion-service` only | `users`, `auth_sessions`, `squads`, `squad_members`, `raw_activities`, `outbox_events` |
 | `scoring` | `scoring-service` only | `processed_events`, `squad_leaderboards`, `squad_member_stats` |
 
 The services share one PostgreSQL instance but never read each other's schema. Kafka is the only link between them. The shared instance is still a shared point of failure.

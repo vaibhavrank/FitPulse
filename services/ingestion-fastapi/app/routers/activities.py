@@ -1,63 +1,38 @@
 """Ingestion endpoints for completed physical activities."""
 
 import uuid
-from collections.abc import Iterator
 from datetime import UTC, datetime
 from typing import Annotated
 
-from fastapi import (
-    APIRouter,
-    Depends,
-    Header,
-    HTTPException,
-    Request,
-    Response,
-    status,
-)
+from fastapi import APIRouter, Header, HTTPException, Response, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session
 
-from app.config import Settings, get_settings
-from app.db import session_scope
-from app.models import OutboxEvent, OutboxStatus, RawActivity
+from app.dependencies import AppSettings, CurrentUserId, DbSession
+from app.models import OutboxEvent, OutboxStatus, RawActivity, SquadMember, as_utc
 from app.schemas import (
     ActivityAcceptedResponse,
     ActivityCompletedEvent,
     ActivityCompleteRequest,
 )
+from app.xp import calculate_xp
 
 router = APIRouter(prefix="/api/v1/activities", tags=["activities"])
 
 
-def get_db_session(request: Request) -> Iterator[Session]:
-    """Yield a transactional SQLAlchemy session bound to app state."""
-    factory = getattr(request.app.state, "session_factory", None)
-    with session_scope(factory) as session:
-        yield session
-
-
-def get_app_settings(request: Request) -> Settings:
-    """Resolve Settings from app state with fallback to cached settings."""
-    app_settings = getattr(request.app.state, "settings", None)
-    if isinstance(app_settings, Settings):
-        return app_settings
-    return get_settings()
-
-
 def _is_same_activity(existing: RawActivity, event: ActivityCompletedEvent) -> bool:
-    """Return True when a stored activity matches a resubmitted event."""
-    stored_at = existing.occurred_at
-    if stored_at.tzinfo is None:
-        stored_at = stored_at.replace(tzinfo=UTC)
+    """Return True when a stored activity matches a resubmitted event.
+
+    XP is left out: the server derives it, so a retry sent after a change to the XP
+    rules is still the same activity.
+    """
     return (
         existing.user_id == event.user_id
         and existing.squad_id == event.squad_id
         and existing.activity_type == event.activity_type.value
         and existing.distance_meters == event.distance_meters
         and existing.duration_seconds == event.duration_seconds
-        and existing.xp_earned == event.xp_earned
-        and stored_at == event.occurred_at
+        and as_utc(existing.occurred_at) == event.occurred_at
     )
 
 
@@ -69,8 +44,9 @@ def _is_same_activity(existing: RawActivity, event: ActivityCompletedEvent) -> b
 def complete_activity(
     payload: ActivityCompleteRequest,
     response: Response,
-    db: Annotated[Session, Depends(get_db_session)],
-    settings: Annotated[Settings, Depends(get_app_settings)],
+    user_id: CurrentUserId,
+    db: DbSession,
+    settings: AppSettings,
     x_trace_id: Annotated[str | None, Header(alias="X-Trace-Id")] = None,
     x_correlation_id: Annotated[
         str | None, Header(alias="X-Correlation-Id")
@@ -78,15 +54,29 @@ def complete_activity(
 ) -> ActivityAcceptedResponse:
     """Persist a raw activity and outbox event atomically in one transaction.
 
+    The user comes from the access token and XP from the server's own rules.
     Retries carrying the same client-supplied event_id return the original result
     without storing or publishing the activity again.
     """
+    if db.get(SquadMember, (user_id, payload.squad_id)) is None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You are not a member of this squad.",
+        )
+
     trace_id = (x_trace_id or "").strip() or str(uuid.uuid4())
     correlation_id = (x_correlation_id or "").strip() or str(uuid.uuid4())
     activity_id = uuid.uuid4()
     event_id = payload.event_id or uuid.uuid4()
 
-    event = ActivityCompletedEvent.from_request(payload, event_id=event_id)
+    event = ActivityCompletedEvent.from_request(
+        payload,
+        user_id=user_id,
+        xp_earned=calculate_xp(
+            payload.activity_type, payload.distance_meters, payload.duration_seconds
+        ),
+        event_id=event_id,
+    )
     event_payload = event.model_dump(mode="json")
     now_iso = datetime.now(UTC).isoformat()
 

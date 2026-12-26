@@ -23,12 +23,12 @@
 | `event_id` | `string (UUIDv4)` | Yes | Globally unique event ID used by consumer for deduplication (`processed_events`). |
 | `schema_version` | `string` | Yes | Semantic version of contract (`"1.0.0"`). |
 | `occurred_at` | `string (ISO-8601)` | Yes | UTC timestamp when the activity actually finished on the client device. |
-| `user_id` | `string (UUIDv4)` | Yes | ID of the athlete who completed the activity. |
+| `user_id` | `string (UUIDv4)` | Yes | ID of the athlete who completed the activity, taken from the access token. |
 | `squad_id` | `string (UUIDv4)` | Yes | Partition key. Squad receiving XP and leaderboard credit. |
 | `activity_type` | `string (enum)` | Yes | One of: `RUN`, `WALK`, `CYCLING`, `HIIT`. |
 | `distance_meters` | `number (float >= 0)` | Yes | Total distance covered in meters (`0.0` for stationary workouts). |
 | `duration_seconds` | `integer (>= 1)` | Yes | Active workout duration in seconds. |
-| `xp_earned` | `integer (>= 0)` | Yes | Base XP computed at ingestion time before squad streak multipliers. |
+| `xp_earned` | `integer (>= 0)` | Yes | Base XP computed by the ingestion service, never sent by the client. |
 
 #### Example Payload
 ```json

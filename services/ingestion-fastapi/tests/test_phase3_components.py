@@ -28,15 +28,15 @@ from tests.conftest import InMemoryKafkaProducer
 def test_schemas_validate_and_normalize_utc() -> None:
     ist = timezone(timedelta(hours=5, minutes=30))
     req = ActivityCompleteRequest(
-        user_id=uuid.uuid4(),
         squad_id=uuid.uuid4(),
         activity_type=ActivityType.RUN,
         distance_meters=5240.5,
         duration_seconds=1680,
-        xp_earned=524,
         occurred_at=datetime(2026, 12, 15, 5, 30, tzinfo=ist),
     )
-    event = ActivityCompletedEvent.from_request(req)
+    event = ActivityCompletedEvent.from_request(
+        req, user_id=uuid.uuid4(), xp_earned=524
+    )
 
     assert event.schema_version == "1.0.0"
     assert event.occurred_at.utcoffset() == timedelta(0)
@@ -45,12 +45,10 @@ def test_schemas_validate_and_normalize_utc() -> None:
 
 def test_schemas_reject_invalid_payloads() -> None:
     base = {
-        "user_id": str(uuid.uuid4()),
         "squad_id": str(uuid.uuid4()),
         "activity_type": "RUN",
         "distance_meters": 100.0,
         "duration_seconds": 60,
-        "xp_earned": 10,
         "occurred_at": "2026-12-15T00:00:00Z",
     }
 

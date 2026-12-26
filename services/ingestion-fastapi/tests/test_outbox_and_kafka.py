@@ -1,7 +1,6 @@
 """Tests for transactional outbox safety and Kafka broker failure recovery."""
 
 import json
-import uuid
 
 from confluent_kafka import KafkaException
 from fastapi.testclient import TestClient
@@ -13,7 +12,7 @@ from app.main import create_app
 from app.models import OutboxEvent, OutboxStatus, RawActivity
 from app.outbox_worker import OutboxWorker
 from app.producer import KafkaProducerWrapper
-from tests.conftest import InMemoryKafkaProducer
+from tests.conftest import InMemoryKafkaProducer, create_squad, sign_up
 
 
 def test_outbox_retains_events_when_kafka_down_and_publishes_on_recovery(
@@ -32,19 +31,16 @@ def test_outbox_retains_events_when_kafka_down_and_publishes_on_recovery(
         session_factory=sqlite_session_factory,
     )
 
-    squad_id = str(uuid.uuid4())
-    user_id = str(uuid.uuid4())
-
     with TestClient(app) as client:
+        client.headers.update(sign_up(client))
+        squad_id = create_squad(client, {})["id"]
         resp_1 = client.post(
             "/api/v1/activities/complete",
             json={
-                "user_id": user_id,
                 "squad_id": squad_id,
                 "activity_type": "RUN",
                 "distance_meters": 3200.0,
                 "duration_seconds": 960,
-                "xp_earned": 320,
                 "occurred_at": "2026-12-15T02:00:00Z",
             },
             headers={"X-Trace-Id": "trace-1", "X-Correlation-Id": "corr-1"},
@@ -52,12 +48,10 @@ def test_outbox_retains_events_when_kafka_down_and_publishes_on_recovery(
         resp_2 = client.post(
             "/api/v1/activities/complete",
             json={
-                "user_id": user_id,
                 "squad_id": squad_id,
                 "activity_type": "WALK",
                 "distance_meters": 1500.0,
                 "duration_seconds": 900,
-                "xp_earned": 150,
                 "occurred_at": "2026-12-15T02:30:00Z",
             },
             headers={"X-Trace-Id": "trace-2", "X-Correlation-Id": "corr-2"},
@@ -126,15 +120,15 @@ def test_outbox_recovers_after_kafka_flush_timeout(
     )
 
     with TestClient(app) as client:
+        client.headers.update(sign_up(client))
+        squad_id = create_squad(client, {})["id"]
         response = client.post(
             "/api/v1/activities/complete",
             json={
-                "user_id": str(uuid.uuid4()),
-                "squad_id": str(uuid.uuid4()),
+                "squad_id": squad_id,
                 "activity_type": "HIIT",
                 "distance_meters": 0.0,
                 "duration_seconds": 1200,
-                "xp_earned": 400,
                 "occurred_at": "2026-12-15T03:00:00Z",
             },
         )

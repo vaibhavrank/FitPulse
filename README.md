@@ -13,6 +13,7 @@ flowchart LR
     pg2 -->|leaderboards| client
 ```
 
+- **People submit only as themselves.** Activities need a sign-in and membership of the squad, and the server calculates XP.
 - **Accepted activities are not lost.** The activity and its event are saved together before the API answers. They wait safely if Kafka is down.
 - **Activities are not counted twice.** Every event has an `event_id`, and scoring skips any it has already recorded. Clients can send their own ID to make retries safe.
 - **Each squad's events stay in order.** `squad_id` is the Kafka partition key.
@@ -29,18 +30,29 @@ You need Docker with Compose v2. The first build downloads dependencies and take
 docker compose up -d --build --wait ingestion-fastapi scoring-springboot
 ```
 
+Create an account and a squad (these commands need `jq`):
+
+```bash
+TOKEN=$(curl -s http://localhost:8000/api/v1/auth/register \
+  -H 'Content-Type: application/json' \
+  -d '{"email": "asha@example.com", "password": "correct horse", "display_name": "Asha"}' \
+  | jq -r .access_token)
+
+SQUAD=$(curl -s http://localhost:8000/api/v1/squads \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"name": "Dawn Run"}' | jq -r .id)
+```
+
 Submit an activity, then read the leaderboard a couple of seconds later:
 
 ```bash
-curl -X POST http://localhost:8000/api/v1/activities/complete \
-  -H 'Content-Type: application/json' \
-  -d '{"event_id": "550e8400-e29b-41d4-a716-446655440000",
-       "user_id": "123e4567-e89b-12d3-a456-426614174001",
-       "squad_id": "987fcdeb-51a2-43d7-9012-345678901234",
+curl http://localhost:8000/api/v1/activities/complete \
+  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
+  -d '{"event_id": "550e8400-e29b-41d4-a716-446655440000", "squad_id": "'$SQUAD'",
        "activity_type": "RUN", "distance_meters": 5240.5, "duration_seconds": 1680,
-       "xp_earned": 524, "occurred_at": "2026-12-20T10:00:00Z"}'
+       "occurred_at": "2026-12-20T10:00:00Z"}'
 
-curl http://localhost:8080/api/v1/leaderboards/987fcdeb-51a2-43d7-9012-345678901234
+curl -H "Authorization: Bearer $TOKEN" http://localhost:8080/api/v1/leaderboards/$SQUAD
 ```
 
 Send the same activity again and the leaderboard does not change.
@@ -52,6 +64,15 @@ Send the same activity again and the leaderboard does not change.
 | http://localhost:8090 | Kafka UI, after `docker compose up -d kafka-ui` |
 
 Defaults work without configuration. To change ports or passwords, copy `.env.example` to `.env`. `docker compose down` stops everything and keeps the data.
+
+The default `JWT_SECRET` is public, so anyone could sign in as anyone. Set your own before other people can reach the services.
+
+**Upgrading a database created before login existed:** PostgreSQL runs the setup scripts only for a new database, so add the new tables once:
+
+```bash
+docker compose exec postgres sh -c \
+  'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB" -f /docker-entrypoint-initdb.d/03_ingestion_auth.sql'
+```
 
 ## Test It
 
@@ -72,7 +93,7 @@ GitHub Actions runs all of these on every pull request, then builds the images a
 
 ## Performance
 
-Measured on one 4 vCPU cloud VM that also ran the load generator:
+Measured before login was added, on one 4 vCPU cloud VM that also ran the load generator:
 
 | Requests per second | Accepted per second | API p99 | Usual delay to score |
 | ---: | ---: | ---: | ---: |
@@ -84,9 +105,10 @@ This meets the lower end of the roadmap's goal of 500–1,000 requests per secon
 
 ## Project Status
 
-Weeks 1–6 of the [8-week roadmap](plans/README.md) are built. **This is not ready for production use:**
+Weeks 1–6 of the [8-week roadmap](plans/README.md) and login are built. The [plan for the remaining work](plans/remaining_work_plan.md) lists what comes next. **This is not ready for production use:**
 
-- There is no login. The API trusts the `user_id` and `xp_earned` it is sent.
+- Sign-in attempts are not limited, and there is no email confirmation or password reset.
+- Distances are checked for plausibility only, so a client can still invent a believable workout.
 - Territories exist only as an event contract and Kafka topics.
 - The Android app, offline sync and push notifications are planned for Weeks 7 and 8.
 

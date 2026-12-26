@@ -23,7 +23,6 @@ The load generator, database, Kafka and both services share 4 CPU cores. More sp
 
 ## Week 6 Baseline
 
-
 Measured on 2026-12-26 at commit `396227c`. Every number comes from the runs saved in [`load-tests/results/week-6.json`](../load-tests/results/week-6.json).
 
 ### Summary
