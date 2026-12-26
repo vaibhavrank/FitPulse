@@ -8,6 +8,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.fitquest.scoring.config.SecurityConfig;
+import com.fitquest.scoring.config.TestTokens;
 import com.fitquest.scoring.dto.DltMessageResponse;
 import com.fitquest.scoring.dto.DltReplayRequest;
 import com.fitquest.scoring.dto.DltReplayResponse;
@@ -22,12 +24,18 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 
 @WebMvcTest(DltAdminController.class)
-@TestPropertySource(properties = "fitquest.admin.api-key=test-admin-secret")
+@Import(SecurityConfig.class)
+@TestPropertySource(
+        properties = {
+            "fitquest.admin.api-key=test-admin-secret",
+            "fitquest.jwt.secret=" + TestTokens.SECRET
+        })
 class DltAdminControllerTest {
 
     private static final String VALID_KEY = "test-admin-secret";

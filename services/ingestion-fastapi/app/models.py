@@ -10,6 +10,7 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     Float,
+    ForeignKey,
     Index,
     Integer,
     String,
@@ -35,6 +36,81 @@ class OutboxStatus(StrEnum):
 
 def _utc_now() -> datetime:
     return datetime.now(UTC)
+
+
+def as_utc(value: datetime) -> datetime:
+    """Read a stored timestamp as UTC; SQLite drops the time zone."""
+    return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
+
+
+class User(Base):
+    """Account that can sign in and submit activities."""
+
+    __tablename__ = "users"
+    __table_args__ = {"schema": "ingestion"}
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True)
+    email: Mapped[str] = mapped_column(String(254), nullable=False, unique=True)
+    password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    display_name: Mapped[str] = mapped_column(String(50), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now
+    )
+
+
+class AuthSession(Base):
+    """Signed-in device, identified by its current refresh token's hash."""
+
+    __tablename__ = "auth_sessions"
+    __table_args__ = (
+        Index("idx_auth_sessions_user", "user_id"),
+        {"schema": "ingestion"},
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("ingestion.users.id", ondelete="CASCADE"), nullable=False
+    )
+    token_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    previous_token_hash: Mapped[str | None] = mapped_column(String(64))
+    rotated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    expires_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now
+    )
+
+
+class Squad(Base):
+    """Group of users who earn XP together."""
+
+    __tablename__ = "squads"
+    __table_args__ = {"schema": "ingestion"}
+
+    id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True)
+    name: Mapped[str] = mapped_column(String(50), nullable=False)
+    invite_code: Mapped[str] = mapped_column(String(16), nullable=False, unique=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now
+    )
+
+
+class SquadMember(Base):
+    """Membership that lets a user submit activities for a squad."""
+
+    __tablename__ = "squad_members"
+    __table_args__ = {"schema": "ingestion"}
+
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("ingestion.users.id", ondelete="CASCADE"), primary_key=True
+    )
+    squad_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("ingestion.squads.id", ondelete="CASCADE"), primary_key=True
+    )
+    joined_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=_utc_now
+    )
 
 
 class RawActivity(Base):

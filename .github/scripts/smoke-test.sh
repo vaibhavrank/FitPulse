@@ -1,30 +1,43 @@
 #!/usr/bin/env bash
-# Submit one activity twice with the same event_id to a running Compose stack and
-# check that it reaches the leaderboard (API -> Postgres -> Kafka -> scoring) once.
+# Sign up on a running Compose stack, create a squad and submit one activity twice with
+# the same event_id. Check that it reaches the leaderboard (API -> Postgres -> Kafka ->
+# scoring) once, and that neither service answers without a token.
 set -euo pipefail
 
+api=http://localhost:8000/api/v1
 new_uuid() { python3 -c 'import uuid; print(uuid.uuid4())'; }
+status() { curl -sS -o /dev/null -w '%{http_code}' "$@"; }
+expect() { [ "$2" = "$3" ] || { echo "$1: expected $2, got $3" >&2; exit 1; }; }
 
-squad_id=$(new_uuid)
+token=$(curl -fsS "$api/auth/register" -H 'Content-Type: application/json' \
+  -d "{\"email\": \"smoke-$(new_uuid)@example.com\", \"password\": \"smoke-test-password\",
+       \"display_name\": \"Smoke test\"}" | jq -r .access_token)
+auth="Authorization: Bearer $token"
+squad_id=$(curl -fsS "$api/squads" -H "$auth" -H 'Content-Type: application/json' \
+  -d '{"name": "Smoke test"}' | jq -r .id)
+leaderboard="http://localhost:8080/api/v1/leaderboards/$squad_id"
 payload=$(cat <<JSON
-{"event_id": "$(new_uuid)", "user_id": "$(new_uuid)", "squad_id": "$squad_id",
- "activity_type": "RUN", "distance_meters": 1000, "duration_seconds": 300,
- "xp_earned": 100, "occurred_at": "2026-12-20T10:00:00Z"}
+{"event_id": "$(new_uuid)", "squad_id": "$squad_id", "activity_type": "RUN",
+ "distance_meters": 1000, "duration_seconds": 300, "occurred_at": "2026-12-20T10:00:00Z"}
 JSON
 )
 
+expect "Submitting without a token" 401 \
+  "$(status "$api/activities/complete" -H 'Content-Type: application/json' -d "$payload")"
+expect "Reading a leaderboard without a token" 401 "$(status "$leaderboard")"
+
 for _ in 1 2; do
-  curl -fsS -H 'Content-Type: application/json' -d "$payload" \
-    http://localhost:8000/api/v1/activities/complete
+  curl -fsS -H "$auth" -H 'Content-Type: application/json' -d "$payload" \
+    "$api/activities/complete"
   echo
 done
 
 for _ in $(seq 30); do
-  curl -fsS "http://localhost:8080/api/v1/leaderboards/$squad_id" >/dev/null 2>&1 && break
+  curl -fsS -H "$auth" "$leaderboard" >/dev/null 2>&1 && break
   sleep 1
 done
 sleep 3 # Allow time for a wrongly published duplicate to be scored too.
-board=$(curl -fsS "http://localhost:8080/api/v1/leaderboards/$squad_id")
+board=$(curl -fsS -H "$auth" "$leaderboard")
 echo "$board"
 jq -e '.total_xp == 100 and .total_activities == 1' <<<"$board" >/dev/null ||
   { echo "Expected the activity to be scored exactly once" >&2; exit 1; }

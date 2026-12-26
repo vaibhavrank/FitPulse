@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from httpx import Response
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, sessionmaker
 from testcontainers.community.postgres import PostgresContainer
@@ -17,7 +18,7 @@ from app.main import create_app
 from app.models import OutboxEvent, OutboxStatus, RawActivity
 from app.outbox_worker import OutboxWorker
 from app.producer import KafkaProducerWrapper
-from tests.conftest import InMemoryKafkaProducer
+from tests.conftest import InMemoryKafkaProducer, create_squad, sign_up
 
 pytestmark = pytest.mark.integration
 
@@ -60,15 +61,14 @@ def test_concurrent_retries_store_and_publish_activity_once(
     event_ids = [str(uuid.uuid4()) for _ in range(5)]
 
     with TestClient(app) as client, ThreadPoolExecutor(10) as pool:
+        client.headers.update(sign_up(client))
         for event_id in event_ids:
             payload = {
                 "event_id": event_id,
-                "user_id": str(uuid.uuid4()),
-                "squad_id": str(uuid.uuid4()),
+                "squad_id": create_squad(client, {})["id"],
                 "activity_type": "RUN",
                 "distance_meters": 5240.1,
                 "duration_seconds": 1680,
-                "xp_earned": 524,
                 "occurred_at": "2026-12-10T12:30:00.123456+05:30",
             }
             responses = list(
@@ -89,3 +89,46 @@ def test_concurrent_retries_store_and_publish_activity_once(
         statuses = session.scalars(select(OutboxEvent.status)).all()
         assert statuses == [OutboxStatus.PUBLISHED.value] * len(event_ids)
     assert len(fake_kafka_producer.produced) == len(event_ids)
+
+
+def test_simultaneous_sign_ups_and_refreshes(
+    settings: Settings,
+    session_factory: sessionmaker[Session],
+    fake_kafka_producer: InMemoryKafkaProducer,
+) -> None:
+    producer = KafkaProducerWrapper(settings=settings, producer=fake_kafka_producer)
+    app = create_app(
+        settings=settings, producer=producer, session_factory=session_factory
+    )
+    account = {
+        "email": f"{uuid.uuid4()}@example.com",
+        "password": "correct horse",
+        "display_name": "Asha",
+    }
+
+    with TestClient(app) as client, ThreadPoolExecutor(5) as pool:
+
+        def post_five_times(path: str, body: dict[str, str]) -> list[Response]:
+            return list(pool.map(lambda _: client.post(path, json=body), range(5)))
+
+        sign_ups = post_five_times("/api/v1/auth/register", account)
+        assert sorted(r.status_code for r in sign_ups) == [201, 409, 409, 409, 409]
+        tokens = next(r.json() for r in sign_ups if r.status_code == 201)
+
+        refreshes = post_five_times(
+            "/api/v1/auth/refresh", {"refresh_token": tokens["refresh_token"]}
+        )
+        assert {r.status_code for r in refreshes} == {200}
+
+        auth = {"Authorization": f"Bearer {tokens['access_token']}"}
+        squad = create_squad(client, sign_up(client))
+        joins = pool.map(
+            lambda _: client.post(
+                "/api/v1/squads/join",
+                json={"invite_code": squad["invite_code"]},
+                headers=auth,
+            ),
+            range(5),
+        )
+        assert {r.status_code for r in joins} == {200}
+        assert client.get("/api/v1/squads", headers=auth).json() == [squad]

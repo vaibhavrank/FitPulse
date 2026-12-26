@@ -1,0 +1,79 @@
+"""Squad creation and membership endpoints."""
+
+import secrets
+import uuid
+
+from fastapi import APIRouter, HTTPException, status
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+
+from app.dependencies import CurrentUserId, DbSession
+from app.models import Squad, SquadMember
+from app.schemas import SquadCreateRequest, SquadJoinRequest, SquadResponse
+
+router = APIRouter(prefix="/api/v1/squads", tags=["squads"])
+
+# No 0/O or 1/I, which are easy to misread. Ten characters give 50 random bits.
+_INVITE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+_INVITE_LENGTH = 10
+
+
+def _to_response(squad: Squad) -> SquadResponse:
+    return SquadResponse(id=squad.id, name=squad.name, invite_code=squad.invite_code)
+
+
+@router.post("", response_model=SquadResponse, status_code=status.HTTP_201_CREATED)
+def create_squad(
+    payload: SquadCreateRequest, user_id: CurrentUserId, db: DbSession
+) -> SquadResponse:
+    """Create a squad with the signed-in user as its first member."""
+    squad = Squad(
+        id=uuid.uuid4(),
+        name=payload.name,
+        invite_code="".join(
+            secrets.choice(_INVITE_ALPHABET) for _ in range(_INVITE_LENGTH)
+        ),
+    )
+    db.add(squad)
+    db.flush()
+    db.add(SquadMember(user_id=user_id, squad_id=squad.id))
+    db.commit()
+    return _to_response(squad)
+
+
+@router.get("", response_model=list[SquadResponse])
+def list_my_squads(user_id: CurrentUserId, db: DbSession) -> list[SquadResponse]:
+    """List the signed-in user's squads, in the order they joined."""
+    squads = db.scalars(
+        select(Squad)
+        .join(SquadMember, SquadMember.squad_id == Squad.id)
+        .where(SquadMember.user_id == user_id)
+        .order_by(SquadMember.joined_at)
+    )
+    return [_to_response(squad) for squad in squads]
+
+
+@router.post("/join", response_model=SquadResponse)
+def join_squad(
+    payload: SquadJoinRequest, user_id: CurrentUserId, db: DbSession
+) -> SquadResponse:
+    """Join a squad by invite code; joining again changes nothing."""
+    squad = db.scalar(
+        select(Squad).where(Squad.invite_code == payload.invite_code.upper())
+    )
+    if squad is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No squad has this invite code.",
+        )
+    response = _to_response(squad)
+    if db.get(SquadMember, (user_id, squad.id)) is None:
+        db.add(SquadMember(user_id=user_id, squad_id=squad.id))
+        try:
+            db.commit()
+        except IntegrityError:
+            # A simultaneous request from the same user joined first.
+            db.rollback()
+            if db.get(SquadMember, (user_id, response.id)) is None:
+                raise
+    return response

@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fitquest.scoring.config.TestTokens;
 import com.github.dockerjava.api.DockerClient;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
@@ -32,6 +33,7 @@ import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.client.TestRestTemplate;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -57,6 +59,7 @@ import org.testcontainers.utility.MountableFile;
             "fitquest.kafka.retry.initial-interval-ms=500",
             "fitquest.kafka.retry.outage-max-interval-ms=500",
             "fitquest.admin.api-key=it",
+            "fitquest.jwt.secret=" + TestTokens.SECRET,
             // Fail fast so that an outage quickly outlasts the ordinary retry limit.
             "spring.datasource.hikari.connection-timeout=1000",
             "spring.datasource.hikari.data-source-properties.socketTimeout=5"
@@ -329,7 +332,13 @@ class ScoringPipelineIT {
     }
 
     private ResponseEntity<JsonNode> getLeaderboard() {
-        return rest.getForEntity("/api/v1/leaderboards/" + squadId, JsonNode.class);
+        HttpHeaders headers = new HttpHeaders();
+        headers.setBearerAuth(TestTokens.valid());
+        return rest.exchange(
+                "/api/v1/leaderboards/" + squadId,
+                HttpMethod.GET,
+                new HttpEntity<>(headers),
+                JsonNode.class);
     }
 
     private JsonNode leaderboard() {
