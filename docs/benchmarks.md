@@ -1,23 +1,23 @@
 # Load Test Results
 
-Two sets of results: the current code, which publishes in batches from several API processes, and the Week 6 baseline before that change.
+Two sets of results: the current code, which has login and publishes in batches from several API processes, and the Week 6 baseline before that change.
 
 ## Current Results
 
-Measured on 2026-12-26 with three API processes and the default outbox settings. Each figure is the median of three 20-second runs, saved in [`load-tests/results/step-2.json`](../load-tests/results/step-2.json).
+Measured on 2026-12-26, with login, three API processes and the default outbox settings. Each figure is the median of three 20-second runs, saved in [`load-tests/results/step-2.json`](../load-tests/results/step-2.json).
 
 | Requested per second | Accepted per second | API p50 | API p99 | Published per second | Outbox backlog | Kafka lag | Delay to score, p50 | Delay to score, p99 |
 | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 200 | 200 | 3 ms | 9 ms | 202 | 135 | 132 | 0.3 s | 0.7 s |
-| 500 | 500 | 5 ms | 285 ms | 503 | 490 | 476 | 0.6 s | 1.0 s |
-| 1,000 | 602 | 802 ms | 1,270 ms | 614 | 1,236 | 1,141 | 1.2 s | 2.2 s |
+| 200 | 200 | 3 ms | 11 ms | 206 | 199 | 193 | 0.5 s | 1.0 s |
+| 500 | 488 | 52 ms | 994 ms | 495 | 542 | 450 | 0.7 s | 1.3 s |
+| 1,000 | 502 | 969 ms | 1,720 ms | 493 | 641 | 542 | 0.8 s | 1.4 s |
 
-- **The lower end of the roadmap's 500–1,000 target is met.** At 1,000 the API accepts about 600 per second.
-- **Scores no longer fall behind.** Every stage keeps up with what the API accepts, so scores arrive within about 3 seconds even under overload.
-- **The p99 at 500 varies:** the three runs gave 126, 285 and 314 ms.
-- **Nothing was lost or counted twice** in 78,583 accepted activities.
-- **The old code on the same machine** accepted 322 and published 73 per second at 500 requested (one run). This machine is somewhat faster than the one used for the baseline below, so compare with these numbers.
-- **Kafka outage:** with Kafka frozen for 12 seconds at 200 requests per second, all 6,001 activities were scored once and each squad's events stayed in order.
+- **The limit is about 490–500 per second,** at the edge of the roadmap's 500–1,000 target. At 500 the three runs accepted 468, 491 and 488 per second.
+- **Scores no longer fall behind.** Every stage keeps up with what the API accepts, so 99% of scores arrive within about 2 seconds even under overload.
+- **Nothing was lost or counted twice** in 71,822 accepted activities.
+- **The old code on the same machine,** which also had no login, accepted 322 and published 73 per second at 500 requested (one run). This machine is somewhat faster than the one used for the baseline below, so compare with these numbers.
+- **Login costs some speed.** Before it was merged, batch publishing accepted 500 per second at 500 requested and 602 at 1,000. Each request now also has its token and squad membership checked.
+- **Kafka outage:** with Kafka frozen for 12 seconds at 200 requests per second (measured before login was merged), all 6,001 activities were scored once and each squad's events stayed in order.
 
 The load generator, database, Kafka and both services share 4 CPU cores. More speed would probably need more hardware, which has not been tested.
 

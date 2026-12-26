@@ -93,15 +93,15 @@ GitHub Actions runs all of these on every pull request, then builds the images a
 
 ## Performance
 
-Measured before login was added, on one 4 vCPU cloud VM that also ran the load generator:
+Measured on one 4 vCPU cloud VM that also ran the load generator:
 
 | Requests per second | Accepted per second | API p99 | Usual delay to score |
 | ---: | ---: | ---: | ---: |
-| 200 | 200 | 9 ms | 0.3 s |
-| 500 | 500 | 285 ms | 0.6 s |
-| 1,000 | 602 | 1.3 s | 1.2 s |
+| 200 | 200 | 11 ms | 0.5 s |
+| 500 | 488 | 994 ms | 0.7 s |
+| 1,000 | 502 | 1.7 s | 0.8 s |
 
-This meets the lower end of the roadmap's goal of 500–1,000 requests per second. No accepted activity was lost or counted twice in any run. See the [full results and how to repeat them](docs/benchmarks.md).
+The limit on this machine is about 490–500 per second, at the edge of the roadmap's goal of 500–1,000. No accepted activity was lost or counted twice in any run. See the [full results and how to repeat them](docs/benchmarks.md).
 
 ## Project Status
 
