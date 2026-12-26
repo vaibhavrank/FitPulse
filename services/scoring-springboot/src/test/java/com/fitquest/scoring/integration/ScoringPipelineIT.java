@@ -1,0 +1,255 @@
+package com.fitquest.scoring.integration;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.TimeUnit;
+import org.apache.kafka.clients.admin.Admin;
+import org.apache.kafka.clients.admin.NewTopic;
+import org.apache.kafka.clients.consumer.Consumer;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.clients.producer.ProducerRecord;
+import org.apache.kafka.common.TopicPartition;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
+import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.http.HttpEntity;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.kafka.core.ConsumerFactory;
+import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.kafka.KafkaContainer;
+import org.testcontainers.utility.MountableFile;
+
+/** Full consumer flow against real Kafka and PostgreSQL using the production init scripts. */
+@Testcontainers
+@ExtendWith(OutputCaptureExtension.class)
+@SpringBootTest(
+        webEnvironment = WebEnvironment.RANDOM_PORT,
+        properties = {"fitquest.kafka.retry.initial-interval-ms=500", "fitquest.admin.api-key=it"})
+class ScoringPipelineIT {
+
+    private static final String TOPIC = "fitquest.activities";
+    private static final String DLT = "fitquest.activities.DLT";
+    private static final Duration TIMEOUT = Duration.ofSeconds(20);
+
+    @Container
+    static final PostgreSQLContainer<?> POSTGRES =
+            new PostgreSQLContainer<>("postgres:16-alpine")
+                    .withDatabaseName("fitquest")
+                    .withCopyFileToContainer(
+                            MountableFile.forHostPath("../../infra/postgres/init"),
+                            "/docker-entrypoint-initdb.d/");
+
+    @Container static final KafkaContainer KAFKA = new KafkaContainer("apache/kafka:3.7.1");
+
+    @Autowired private KafkaTemplate<String, String> kafkaTemplate;
+    @Autowired private ConsumerFactory<String, String> consumerFactory;
+    @Autowired private JdbcTemplate jdbc;
+    @Autowired private TestRestTemplate rest;
+
+    private String squadId;
+    private String userId;
+
+    @DynamicPropertySource
+    static void containerProperties(DynamicPropertyRegistry registry) throws Exception {
+        // Match the partition counts created by kafka-init in docker-compose.yml.
+        try (Admin admin = Admin.create(Map.of("bootstrap.servers", KAFKA.getBootstrapServers()))) {
+            admin.createTopics(
+                            List.of(
+                                    new NewTopic(TOPIC, 3, (short) 1),
+                                    new NewTopic(DLT, 1, (short) 1)))
+                    .all()
+                    .get(30, TimeUnit.SECONDS);
+        }
+        registry.add("spring.kafka.bootstrap-servers", KAFKA::getBootstrapServers);
+        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
+        registry.add("spring.datasource.username", POSTGRES::getUsername);
+        registry.add("spring.datasource.password", POSTGRES::getPassword);
+    }
+
+    @BeforeEach
+    void newSquad() {
+        squadId = UUID.randomUUID().toString();
+        userId = UUID.randomUUID().toString();
+        // The default HttpURLConnection client throws on a 401 response to a POST.
+        rest.getRestTemplate().setRequestFactory(new JdkClientHttpRequestFactory());
+    }
+
+    @Test
+    void duplicateDeliveriesAreScoredOnce() throws Exception {
+        String eventId = UUID.randomUUID().toString();
+        String event = event(eventId, 100, "2026-12-20T10:00:00Z", "1.0.0");
+
+        send(eventId, event);
+        send(eventId, event);
+        // Same key means same partition, so once this is scored both duplicates were handled.
+        String last = UUID.randomUUID().toString();
+        send(last, event(last, 50, "2026-12-21T10:00:00Z", "1.0.0"));
+        awaitProcessed(last);
+
+        JsonNode board = leaderboard();
+        assertThat(board.get("total_xp").asLong()).isEqualTo(150);
+        assertThat(board.get("total_activities").asInt()).isEqualTo(2);
+        assertThat(board.get("current_streak_days").asInt()).isEqualTo(2);
+        assertThat(board.get("members")).hasSize(1);
+    }
+
+    @Test
+    void poisonMessagesGoToDltWithoutBlockingValidEvents() throws Exception {
+        String wrongVersion = UUID.randomUUID().toString();
+        String valid = UUID.randomUUID().toString();
+
+        send("bad-json", "{not json");
+        send(wrongVersion, event(wrongVersion, 7, "2026-12-20T10:00:00Z", "2.0.0"));
+        send(valid, event(valid, 50, "2026-12-20T10:00:00Z", "1.0.0"));
+        awaitProcessed(valid);
+
+        assertThat(leaderboard().get("total_xp").asLong()).isEqualTo(50);
+        List<ConsumerRecord<String, String>> dead = dltRecordsForSquad();
+        assertThat(dead).hasSize(2);
+        assertThat(dead.get(0).value()).isEqualTo("{not json");
+        assertThat(header(dead.get(1), "event_id")).isEqualTo(wrongVersion);
+        assertThat(header(dead.get(1), "kafka_dlt-original-topic")).isEqualTo(TOPIC);
+        assertThat(header(dead.get(1), "kafka_dlt-exception-message")).contains("schema_version");
+    }
+
+    @Test
+    void transientDatabaseFailureIsRetriedAndScoredOnce(CapturedOutput output) throws Exception {
+        String eventId = UUID.randomUUID().toString();
+
+        breakScoring();
+        try {
+            send(eventId, event(eventId, 30, "2026-12-20T10:00:00Z", "1.0.0"));
+            await().atMost(TIMEOUT)
+                    .until(() -> output.getOut().contains("delivery failed: event_id=" + eventId));
+        } finally {
+            repairScoring();
+        }
+        awaitProcessed(eventId);
+
+        assertThat(leaderboard().get("total_xp").asLong()).isEqualTo(30);
+        assertThat(dltRecordsForSquad()).isEmpty();
+    }
+
+    @Test
+    void exhaustedRetriesGoToDltAndReplayScoresTheEvent() throws Exception {
+        String eventId = UUID.randomUUID().toString();
+        String event = event(eventId, 30, "2026-12-20T10:00:00Z", "1.0.0");
+
+        breakScoring();
+        try {
+            send(eventId, event);
+            await().atMost(TIMEOUT).until(() -> dltRecordsForSquad().size() == 1);
+        } finally {
+            repairScoring();
+        }
+        assertThat(getLeaderboard().getStatusCode()).isEqualTo(HttpStatus.NOT_FOUND);
+
+        assertThat(replay("wrong-key", event)).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(replay("it", event)).isEqualTo(HttpStatus.ACCEPTED);
+        awaitProcessed(eventId);
+        assertThat(leaderboard().get("total_xp").asLong()).isEqualTo(30);
+    }
+
+    private String event(String eventId, int xp, String occurredAt, String schemaVersion) {
+        return """
+        {"event_id":"%s","schema_version":"%s","occurred_at":"%s","user_id":"%s","squad_id":"%s",\
+        "activity_type":"RUN","distance_meters":1000.0,"duration_seconds":300,"xp_earned":%d}\
+        """
+                .formatted(eventId, schemaVersion, occurredAt, userId, squadId, xp);
+    }
+
+    private void send(String eventId, String payload) throws Exception {
+        ProducerRecord<String, String> record = new ProducerRecord<>(TOPIC, squadId, payload);
+        record.headers().add("event_id", eventId.getBytes(StandardCharsets.UTF_8));
+        kafkaTemplate.send(record).get(10, TimeUnit.SECONDS);
+    }
+
+    private void awaitProcessed(String eventId) {
+        await().atMost(TIMEOUT)
+                .until(() ->
+                        jdbc.queryForObject(
+                                        "SELECT count(*) FROM scoring.processed_events"
+                                                + " WHERE event_id = ?::uuid",
+                                        Integer.class,
+                                        eventId)
+                                == 1);
+    }
+
+    /** Make every scoring transaction fail without depending on connection-pool timeouts. */
+    private void breakScoring() {
+        jdbc.execute("ALTER TABLE scoring.processed_events RENAME TO processed_events_offline");
+    }
+
+    private void repairScoring() {
+        jdbc.execute("ALTER TABLE scoring.processed_events_offline RENAME TO processed_events");
+    }
+
+    private ResponseEntity<JsonNode> getLeaderboard() {
+        return rest.getForEntity("/api/v1/leaderboards/" + squadId, JsonNode.class);
+    }
+
+    private JsonNode leaderboard() {
+        ResponseEntity<JsonNode> response = getLeaderboard();
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        return response.getBody();
+    }
+
+    private Object replay(String apiKey, String event) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.set("X-Admin-Api-Key", apiKey);
+        return rest.postForEntity(
+                        "/api/v1/admin/dlt/replay",
+                        new HttpEntity<>("{\"payload\":" + event + "}", headers),
+                        String.class)
+                .getStatusCode();
+    }
+
+    private List<ConsumerRecord<String, String>> dltRecordsForSquad() {
+        TopicPartition partition = new TopicPartition(DLT, 0);
+        List<ConsumerRecord<String, String>> found = new ArrayList<>();
+        try (Consumer<String, String> consumer =
+                consumerFactory.createConsumer("it-" + UUID.randomUUID(), "it")) {
+            consumer.assign(List.of(partition));
+            consumer.seekToBeginning(List.of(partition));
+            long end = consumer.endOffsets(List.of(partition)).get(partition);
+            while (consumer.position(partition) < end) {
+                for (ConsumerRecord<String, String> record :
+                        consumer.poll(Duration.ofMillis(200))) {
+                    if (squadId.equals(record.key())) {
+                        found.add(record);
+                    }
+                }
+            }
+        }
+        return found;
+    }
+
+    private String header(ConsumerRecord<String, String> record, String name) {
+        return new String(record.headers().lastHeader(name).value(), StandardCharsets.UTF_8);
+    }
+}
