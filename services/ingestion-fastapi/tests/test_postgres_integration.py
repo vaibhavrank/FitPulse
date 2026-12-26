@@ -16,7 +16,7 @@ from app.config import Settings
 from app.db import create_db_engine
 from app.main import create_app
 from app.models import OutboxEvent, OutboxStatus, RawActivity
-from app.outbox_worker import OutboxWorker
+from app.outbox_worker import OUTBOX_LOCK_ID, OutboxWorker
 from app.producer import KafkaProducerWrapper
 from tests.conftest import InMemoryKafkaProducer, create_squad, sign_up
 
@@ -132,3 +132,31 @@ def test_simultaneous_sign_ups_and_refreshes(
         )
         assert {r.status_code for r in joins} == {200}
         assert client.get("/api/v1/squads", headers=auth).json() == [squad]
+
+
+def test_only_one_worker_publishes_at_a_time(
+    settings: Settings,
+    session_factory: sessionmaker[Session],
+    fake_kafka_producer: InMemoryKafkaProducer,
+) -> None:
+    with session_factory() as session:
+        session.add(
+            OutboxEvent(
+                aggregate_type="activity",
+                aggregate_id=uuid.uuid4(),
+                event_type="activity.completed",
+                topic="fitquest.activities",
+                partition_key=str(uuid.uuid4()),
+                payload={"event_id": str(uuid.uuid4())},
+                headers={"trace_id": "t", "correlation_id": "c"},
+            )
+        )
+        session.commit()
+    producer = KafkaProducerWrapper(settings=settings, producer=fake_kafka_producer)
+    worker = OutboxWorker(producer, session_factory, settings)
+
+    with session_factory() as other_worker:
+        other_worker.execute(select(func.pg_advisory_xact_lock(OUTBOX_LOCK_ID)))
+        assert worker.process_pending_once() == 0
+
+    assert worker.process_pending_once() == 1

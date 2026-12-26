@@ -2,17 +2,36 @@
 
 import contextlib
 import json
-from collections.abc import Callable, Mapping
+import logging
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import partial
 from typing import Any, Protocol
 
 from confluent_kafka import KafkaError, KafkaException, Message, Producer
 
 from app.config import Settings, get_settings
 
+logger = logging.getLogger(__name__)
+
+# Kafka gives up on an unconfirmed event after this long. The flush waits longer, so
+# every event has a final outcome before the outbox worker retries any of them.
+DELIVERY_TIMEOUT_SECONDS = 5.0
+
 
 class KafkaPublishError(RuntimeError):
-    """Raised when Kafka fails to acknowledge delivery of an event."""
+    """Kafka did not confirm an event; sending it again may work."""
+
+
+@dataclass(frozen=True)
+class OutboundEvent:
+    """Event to publish, keyed by squad_id."""
+
+    topic: str
+    key: str
+    payload: Mapping[str, Any]
+    headers: Mapping[str, str]
 
 
 class ProducerProtocol(Protocol):
@@ -44,7 +63,7 @@ class KafkaProducerWrapper:
         self,
         settings: Settings | None = None,
         producer: ProducerProtocol | None = None,
-        flush_timeout_seconds: float = 5.0,
+        flush_timeout_seconds: float = 2 * DELIVERY_TIMEOUT_SECONDS,
     ) -> None:
         self._settings = settings or get_settings()
         self._flush_timeout_seconds = flush_timeout_seconds
@@ -53,59 +72,60 @@ class KafkaProducerWrapper:
                 "bootstrap.servers": self._settings.kafka_bootstrap_servers,
                 "acks": "all",
                 "enable.idempotence": True,
+                "delivery.timeout.ms": int(DELIVERY_TIMEOUT_SECONDS * 1000),
             }
         )
 
-    def publish(
-        self,
-        topic: str,
-        key: str,
-        payload: Mapping[str, Any],
-        headers: Mapping[str, str] | None = None,
-    ) -> None:
-        """Serialize payload as JSON, attach UTF-8 key and headers, and flush."""
-        if not key:
-            raise ValueError("Kafka partition key (squad_id) must be non-empty.")
+    def publish_batch(self, events: Sequence[OutboundEvent]) -> list[Exception | None]:
+        """Send events in order, wait for all of them and return each one's outcome.
 
-        serialized_payload = json.dumps(
-            dict(payload),
-            separators=(",", ":"),
-            sort_keys=True,
-        ).encode("utf-8")
-        encoded_key = key.encode("utf-8")
-        kafka_headers = self._build_headers(payload=payload, headers=headers)
+        None means that Kafka confirmed the event. KafkaPublishError means that it can
+        be retried. Any other exception means that the event itself is invalid.
+        """
+        outcomes: list[Exception | None] = [
+            KafkaPublishError("Kafka did not confirm delivery in time.")
+            for _ in events
+        ]
 
-        delivery_error: KafkaError | None = None
-        delivered = False
-
-        def _on_delivery(err: KafkaError | None, _msg: Message) -> None:
-            nonlocal delivery_error, delivered
-            delivered = True
-            delivery_error = err
+        def _on_delivery(index: int, err: KafkaError | None, _msg: Message) -> None:
+            outcomes[index] = (
+                None if err is None else KafkaPublishError(f"Delivery failed: {err}")
+            )
 
         try:
-            self._producer.produce(
-                topic=topic,
-                value=serialized_payload,
-                key=encoded_key,
-                headers=kafka_headers,
-                on_delivery=_on_delivery,
-            )
-            remaining = self._producer.flush(self._flush_timeout_seconds)
+            for index, event in enumerate(events):
+                try:
+                    record = self._serialize(event)
+                except (ValueError, TypeError) as exc:
+                    outcomes[index] = exc
+                    continue
+                self._producer.produce(
+                    **record, on_delivery=partial(_on_delivery, index)
+                )
         except (KafkaException, BufferError, OSError) as exc:
-            raise KafkaPublishError(
-                f"Failed to publish event to topic '{topic}': {exc}"
-            ) from exc
+            # The remaining events stay unsent, so that none overtakes this one.
+            logger.warning("Kafka rejected an event; the rest will wait: %s", exc)
 
-        if delivery_error is not None:
-            raise KafkaPublishError(
-                f"Kafka delivery failed for topic '{topic}': {delivery_error}"
-            )
-        if remaining > 0 or not delivered:
-            raise KafkaPublishError(
-                f"Kafka delivery timed out for topic '{topic}' "
-                f"(remaining={remaining})."
-            )
+        try:
+            self._producer.flush(self._flush_timeout_seconds)
+        except (KafkaException, OSError) as exc:
+            logger.warning("Kafka flush failed: %s", exc)
+        return outcomes
+
+    def _serialize(self, event: OutboundEvent) -> dict[str, Any]:
+        """Build a JSON record with a UTF-8 key and headers."""
+        if not event.key:
+            raise ValueError("Kafka partition key (squad_id) must be non-empty.")
+        return {
+            "topic": event.topic,
+            "value": json.dumps(
+                dict(event.payload), separators=(",", ":"), sort_keys=True
+            ).encode("utf-8"),
+            "key": event.key.encode("utf-8"),
+            "headers": self._build_headers(
+                payload=event.payload, headers=event.headers
+            ),
+        }
 
     def _build_headers(
         self,

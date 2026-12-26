@@ -53,8 +53,8 @@ For a small team with no such learning goal, one language would be cheaper. The 
 ## Consequences
 
 - **Scores are eventually consistent.** Clients must not expect the leaderboard to include an activity the moment it is accepted.
-- **Bottlenecks move instead of disappearing.** Overload now shows up as outbox backlog. The [benchmarks](../benchmarks.md) show the outbox worker is the slowest stage.
-- **Run one ingestion process for now.** Every process starts its own outbox worker, and workers skip rows locked by another. Two workers could therefore publish one squad's events out of order. Scaling the API out first needs the worker separated or the outbox divided by squad.
+- **Bottlenecks move instead of disappearing.** Overload shows up as a backlog in the outbox or in Kafka, not as lost activities. The [benchmarks](../benchmarks.md) show how much each stage can take.
+- **One outbox worker publishes at a time.** Every API process runs a worker, and two publishing at once could send a squad's events out of order. A PostgreSQL advisory lock gives them turns, so the API can run in several processes, but publishing itself does not get faster with more of them.
 - **One PostgreSQL instance is shared.** Schemas keep ownership apart, but an outage stops both services. During one the consumer waits instead of dead-lettering valid events (see [architecture.md](../architecture.md#what-happens-when-something-fails)).
 - **Tables grow without limit.** Published outbox rows and `processed_events` need a retention policy. Rows in `processed_events` must outlive any event that could still be replayed.
 

@@ -5,8 +5,8 @@ Weeks 1–6 of the [roadmap](./README.md) are built. This plan orders what is le
 | Step | Delivers | Needs | Status |
 | :--- | :--- | :--- | :--- |
 | 1. Login | Accounts, squads, server-side XP | — | [Built](./step-1-login/implementation_plan.md) |
-| 2. Speed | Outbox worker sends events in batches | — | Next |
-| 3. Offline sync | `POST /api/v1/activities/sync` and stored GPS routes | 1 | Planned |
+| 2. Speed | Outbox worker sends events in batches; several API processes | — | [Built](../docs/benchmarks.md) |
+| 3. Offline sync | `POST /api/v1/activities/sync` and stored GPS routes | 1 | Next |
 | 4. Android app | Sign-in, GPS tracking, offline queue | 1, 3 | Planned |
 | 5. Territories | Areas claimed from GPS routes | 3 | Planned |
 | 6. Challenges | Squad goals with targets and completion | 1 | Planned |
