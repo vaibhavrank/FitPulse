@@ -5,7 +5,14 @@ from datetime import UTC, datetime
 from enum import StrEnum
 from typing import Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, field_validator
+from pydantic import (
+    UUID4,
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+)
 
 
 class ActivityType(StrEnum):
@@ -22,6 +29,8 @@ class ActivityCompleteRequest(BaseModel):
 
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
+    # Client-generated idempotency key: reuse the same value when retrying.
+    event_id: UUID4 | None = None
     user_id: uuid.UUID
     squad_id: uuid.UUID
     activity_type: ActivityType
