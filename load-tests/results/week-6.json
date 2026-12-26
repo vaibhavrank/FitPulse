@@ -1,0 +1,1109 @@
+[
+  {
+    "run_id": "default-r1-50-1798289306",
+    "commit": "396227c",
+    "duration": "20s",
+    "scoring_catch_up": false,
+    "drained": true,
+    "settings": {
+      "outbox_poll_interval_seconds": "1.0",
+      "outbox_batch_size": "100"
+    },
+    "machine": {
+      "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+      "cores": 4,
+      "memory_gib": 16
+    },
+    "k6": {
+      "target_rps": 50,
+      "requests": 1001,
+      "achieved_rps": 50.018507897261316,
+      "accepted": 1001,
+      "dropped": 0,
+      "latency_ms": {
+        "p50": 5.670431,
+        "p95": 8.178639,
+        "p99": 11.216708,
+        "max": 83.963073
+      }
+    },
+    "pipeline": {
+      "stored": 1001,
+      "published": 1001,
+      "scored": 1001,
+      "leaderboard_activities": 1001,
+      "published_per_second": 49.1,
+      "scored_per_second": 49.1,
+      "max_outbox_backlog": 65,
+      "max_kafka_lag": 33,
+      "end_to_end_p50_s": 0.78,
+      "end_to_end_p99_s": 1.24
+    }
+  },
+  {
+    "run_id": "default-r1-100-1798289330",
+    "commit": "396227c",
+    "duration": "20s",
+    "scoring_catch_up": false,
+    "drained": true,
+    "settings": {
+      "outbox_poll_interval_seconds": "1.0",
+      "outbox_batch_size": "100"
+    },
+    "machine": {
+      "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+      "cores": 4,
+      "memory_gib": 16
+    },
+    "k6": {
+      "target_rps": 100,
+      "requests": 2001,
+      "achieved_rps": 100.01085138729336,
+      "accepted": 2001,
+      "dropped": 0,
+      "latency_ms": {
+        "p50": 4.622397,
+        "p95": 7.213792,
+        "p99": 9.753379,
+        "max": 16.655539
+      }
+    },
+    "pipeline": {
+      "stored": 2001,
+      "published": 2001,
+      "scored": 2001,
+      "leaderboard_activities": 2001,
+      "published_per_second": 76.9,
+      "scored_per_second": 76.7,
+      "max_outbox_backlog": 555,
+      "max_kafka_lag": 37,
+      "end_to_end_p50_s": 3.80,
+      "end_to_end_p99_s": 6.69
+    }
+  },
+  {
+    "run_id": "default-r1-200-1798289357",
+    "commit": "396227c",
+    "duration": "20s",
+    "scoring_catch_up": false,
+    "drained": true,
+    "settings": {
+      "outbox_poll_interval_seconds": "1.0",
+      "outbox_batch_size": "100"
+    },
+    "machine": {
+      "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+      "cores": 4,
+      "memory_gib": 16
+    },
+    "k6": {
+      "target_rps": 200,
+      "requests": 4000,
+      "achieved_rps": 199.89629121546045,
+      "accepted": 4000,
+      "dropped": 0,
+      "latency_ms": {
+        "p50": 4.431521,
+        "p95": 13.078600999999992,
+        "p99": 20.56166481999987,
+        "max": 77.237938
+      }
+    },
+    "pipeline": {
+      "stored": 4000,
+      "published": 4000,
+      "scored": 4000,
+      "leaderboard_activities": 4000,
+      "published_per_second": 77.8,
+      "scored_per_second": 77.8,
+      "max_outbox_backlog": 2670,
+      "max_kafka_lag": 32,
+      "end_to_end_p50_s": 17.61,
+      "end_to_end_p99_s": 31.68
+    }
+  },
+  {
+    "run_id": "default-r1-500-1798289409",
+    "commit": "396227c",
+    "duration": "20s",
+    "scoring_catch_up": false,
+    "drained": true,
+    "settings": {
+      "outbox_poll_interval_seconds": "1.0",
+      "outbox_batch_size": "100"
+    },
+    "machine": {
+      "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+      "cores": 4,
+      "memory_gib": 16
+    },
+    "k6": {
+      "target_rps": 500,
+      "requests": 4924,
+      "achieved_rps": 232.643047489832,
+      "accepted": 4924,
+      "dropped": 5077,
+      "latency_ms": {
+        "p50": 2114.659702,
+        "p95": 2423.07204285,
+        "p99": 4171.3786013999925,
+        "max": 4563.759284
+      }
+    },
+    "pipeline": {
+      "stored": 4924,
+      "published": 4924,
+      "scored": 4924,
+      "leaderboard_activities": 4924,
+      "published_per_second": 64.4,
+      "scored_per_second": 64.4,
+      "max_outbox_backlog": 4619,
+      "max_kafka_lag": 25,
+      "end_to_end_p50_s": 36.61,
+      "end_to_end_p99_s": 55.59
+    }
+  },
+  {
+    "run_id": "default-r1-1000-1798289488",
+    "commit": "396227c",
+    "duration": "20s",
+    "scoring_catch_up": false,
+    "drained": true,
+    "settings": {
+      "outbox_poll_interval_seconds": "1.0",
+      "outbox_batch_size": "100"
+    },
+    "machine": {
+      "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+      "cores": 4,
+      "memory_gib": 16
+    },
+    "k6": {
+      "target_rps": 1000,
+      "requests": 4829,
+      "achieved_rps": 226.72074810526456,
+      "accepted": 4829,
+      "dropped": 15171,
+      "latency_ms": {
+        "p50": 2182.050454,
+        "p95": 2643.3608997999836,
+        "p99": 4644.83484584,
+        "max": 5046.180081
+      }
+    },
+    "pipeline": {
+      "stored": 4829,
+      "published": 4829,
+      "scored": 4829,
+      "leaderboard_activities": 4829,
+      "published_per_second": 64.1,
+      "scored_per_second": 64.1,
+      "max_outbox_backlog": 4549,
+      "max_kafka_lag": 22,
+      "end_to_end_p50_s": 36.19,
+      "end_to_end_p99_s": 53.74
+    }
+  },
+  {
+    "run_id": "tuned-r1-100-1798289591",
+    "commit": "396227c",
+    "duration": "20s",
+    "scoring_catch_up": false,
+    "drained": true,
+    "settings": {
+      "outbox_poll_interval_seconds": "0.05",
+      "outbox_batch_size": "500"
+    },
+    "machine": {
+      "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+      "cores": 4,
+      "memory_gib": 16
+    },
+    "k6": {
+      "target_rps": 100,
+      "requests": 2001,
+      "achieved_rps": 99.97886354889991,
+      "accepted": 2001,
+      "dropped": 0,
+      "latency_ms": {
+        "p50": 4.584778,
+        "p95": 6.983541,
+        "p99": 13.220263,
+        "max": 35.634798
+      }
+    },
+    "pipeline": {
+      "stored": 2001,
+      "published": 2001,
+      "scored": 2001,
+      "leaderboard_activities": 2001,
+      "published_per_second": 99.8,
+      "scored_per_second": 99.8,
+      "max_outbox_backlog": 15,
+      "max_kafka_lag": 3,
+      "end_to_end_p50_s": 0.05,
+      "end_to_end_p99_s": 0.10
+    }
+  },
+  {
+    "run_id": "tuned-r1-200-1798289611",
+    "commit": "396227c",
+    "duration": "20s",
+    "scoring_catch_up": false,
+    "drained": true,
+    "settings": {
+      "outbox_poll_interval_seconds": "0.05",
+      "outbox_batch_size": "500"
+    },
+    "machine": {
+      "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+      "cores": 4,
+      "memory_gib": 16
+    },
+    "k6": {
+      "target_rps": 200,
+      "requests": 4001,
+      "achieved_rps": 199.93404563110025,
+      "accepted": 4001,
+      "dropped": 0,
+      "latency_ms": {
+        "p50": 8.18327,
+        "p95": 23.268532,
+        "p99": 81.936869,
+        "max": 117.648719
+      }
+    },
+    "pipeline": {
+      "stored": 4001,
+      "published": 4001,
+      "scored": 4001,
+      "leaderboard_activities": 4001,
+      "published_per_second": 197.1,
+      "scored_per_second": 197.0,
+      "max_outbox_backlog": 157,
+      "max_kafka_lag": 3,
+      "end_to_end_p50_s": 0.48,
+      "end_to_end_p99_s": 0.76
+    }
+  },
+  {
+    "run_id": "tuned-r1-500-1798289635",
+    "commit": "396227c",
+    "duration": "20s",
+    "scoring_catch_up": false,
+    "drained": true,
+    "settings": {
+      "outbox_poll_interval_seconds": "0.05",
+      "outbox_batch_size": "500"
+    },
+    "machine": {
+      "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+      "cores": 4,
+      "memory_gib": 16
+    },
+    "k6": {
+      "target_rps": 500,
+      "requests": 4897,
+      "achieved_rps": 231.26970846676576,
+      "accepted": 4897,
+      "dropped": 5104,
+      "latency_ms": {
+        "p50": 2133.614267,
+        "p95": 2361.013257,
+        "p99": 4205.690231999999,
+        "max": 4566.791703
+      }
+    },
+    "pipeline": {
+      "stored": 4897,
+      "published": 4897,
+      "scored": 4897,
+      "leaderboard_activities": 4897,
+      "published_per_second": 170.7,
+      "scored_per_second": 170.3,
+      "max_outbox_backlog": 4551,
+      "max_kafka_lag": 91,
+      "end_to_end_p50_s": 13.22,
+      "end_to_end_p99_s": 19.31
+    }
+  },
+  {
+    "run_id": "catchup-r1-200-1798289678",
+    "commit": "396227c",
+    "duration": "20s",
+    "scoring_catch_up": true,
+    "drained": true,
+    "settings": {
+      "outbox_poll_interval_seconds": "0.05",
+      "outbox_batch_size": "500"
+    },
+    "machine": {
+      "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+      "cores": 4,
+      "memory_gib": 16
+    },
+    "k6": {
+      "target_rps": 200,
+      "requests": 4001,
+      "achieved_rps": 199.9345195709229,
+      "accepted": 4001,
+      "dropped": 0,
+      "latency_ms": {
+        "p50": 7.453834,
+        "p95": 15.572525,
+        "p99": 56.955572,
+        "max": 128.501122
+      }
+    },
+    "pipeline": {
+      "stored": 4001,
+      "published": 4001,
+      "scored": 4001,
+      "leaderboard_activities": 4001,
+      "published_per_second": 198.9,
+      "scored_per_second": 285.2,
+      "max_outbox_backlog": 147,
+      "max_kafka_lag": 4001,
+      "end_to_end_p50_s": 54.39,
+      "end_to_end_p99_s": 65.80
+    }
+  },
+  {
+    "run_id": "default-r2-50-1798289774",
+    "commit": "396227c",
+    "duration": "20s",
+    "scoring_catch_up": false,
+    "drained": true,
+    "settings": {
+      "outbox_poll_interval_seconds": "1.0",
+      "outbox_batch_size": "100"
+    },
+    "machine": {
+      "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+      "cores": 4,
+      "memory_gib": 16
+    },
+    "k6": {
+      "target_rps": 50,
+      "requests": 1001,
+      "achieved_rps": 50.01651241193411,
+      "accepted": 1001,
+      "dropped": 0,
+      "latency_ms": {
+        "p50": 5.818317,
+        "p95": 8.19753,
+        "p99": 11.030518,
+        "max": 41.075515
+      }
+    },
+    "pipeline": {
+      "stored": 1001,
+      "published": 1001,
+      "scored": 1001,
+      "leaderboard_activities": 1001,
+      "published_per_second": 51.0,
+      "scored_per_second": 50.9,
+      "max_outbox_backlog": 60,
+      "max_kafka_lag": 16,
+      "end_to_end_p50_s": 0.66,
+      "end_to_end_p99_s": 1.15
+    }
+  },
+  {
+    "run_id": "default-r2-100-1798289798",
+    "commit": "396227c",
+    "duration": "20s",
+    "scoring_catch_up": false,
+    "drained": true,
+    "settings": {
+      "outbox_poll_interval_seconds": "1.0",
+      "outbox_batch_size": "100"
+    },
+    "machine": {
+      "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+      "cores": 4,
+      "memory_gib": 16
+    },
+    "k6": {
+      "target_rps": 100,
+      "requests": 2001,
+      "achieved_rps": 99.99541857572117,
+      "accepted": 2001,
+      "dropped": 0,
+      "latency_ms": {
+        "p50": 5.567638,
+        "p95": 8.169201,
+        "p99": 12.937361,
+        "max": 34.243228
+      }
+    },
+    "pipeline": {
+      "stored": 2001,
+      "published": 2001,
+      "scored": 2001,
+      "leaderboard_activities": 2001,
+      "published_per_second": 77.5,
+      "scored_per_second": 77.4,
+      "max_outbox_backlog": 556,
+      "max_kafka_lag": 25,
+      "end_to_end_p50_s": 3.86,
+      "end_to_end_p99_s": 6.54
+    }
+  },
+  {
+    "run_id": "default-r2-200-1798289825",
+    "commit": "396227c",
+    "duration": "20s",
+    "scoring_catch_up": false,
+    "drained": true,
+    "settings": {
+      "outbox_poll_interval_seconds": "1.0",
+      "outbox_batch_size": "100"
+    },
+    "machine": {
+      "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+      "cores": 4,
+      "memory_gib": 16
+    },
+    "k6": {
+      "target_rps": 200,
+      "requests": 4001,
+      "achieved_rps": 199.80465771289425,
+      "accepted": 4001,
+      "dropped": 0,
+      "latency_ms": {
+        "p50": 7.097585,
+        "p95": 67.669198,
+        "p99": 136.151307,
+        "max": 177.203275
+      }
+    },
+    "pipeline": {
+      "stored": 4001,
+      "published": 4001,
+      "scored": 4001,
+      "leaderboard_activities": 4001,
+      "published_per_second": 72.0,
+      "scored_per_second": 72.0,
+      "max_outbox_backlog": 2939,
+      "max_kafka_lag": 23,
+      "end_to_end_p50_s": 21.97,
+      "end_to_end_p99_s": 35.73
+    }
+  },
+  {
+    "run_id": "default-r2-500-1798289884",
+    "commit": "396227c",
+    "duration": "20s",
+    "scoring_catch_up": false,
+    "drained": true,
+    "settings": {
+      "outbox_poll_interval_seconds": "1.0",
+      "outbox_batch_size": "100"
+    },
+    "machine": {
+      "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+      "cores": 4,
+      "memory_gib": 16
+    },
+    "k6": {
+      "target_rps": 500,
+      "requests": 4358,
+      "achieved_rps": 202.87746797872404,
+      "accepted": 4358,
+      "dropped": 5642,
+      "latency_ms": {
+        "p50": 2403.6923235,
+        "p95": 3263.6077483999998,
+        "p99": 4365.414771030001,
+        "max": 4719.988298
+      }
+    },
+    "pipeline": {
+      "stored": 4358,
+      "published": 4358,
+      "scored": 4358,
+      "leaderboard_activities": 4358,
+      "published_per_second": 62.6,
+      "scored_per_second": 62.6,
+      "max_outbox_backlog": 4084,
+      "max_kafka_lag": 25,
+      "end_to_end_p50_s": 33.15,
+      "end_to_end_p99_s": 48.85
+    }
+  },
+  {
+    "run_id": "default-r2-1000-1798289958",
+    "commit": "396227c",
+    "duration": "20s",
+    "scoring_catch_up": false,
+    "drained": true,
+    "settings": {
+      "outbox_poll_interval_seconds": "1.0",
+      "outbox_batch_size": "100"
+    },
+    "machine": {
+      "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+      "cores": 4,
+      "memory_gib": 16
+    },
+    "k6": {
+      "target_rps": 1000,
+      "requests": 4821,
+      "achieved_rps": 225.820788938544,
+      "accepted": 4821,
+      "dropped": 15180,
+      "latency_ms": {
+        "p50": 2196.490337,
+        "p95": 2535.869798,
+        "p99": 4605.345809600002,
+        "max": 5021.928738
+      }
+    },
+    "pipeline": {
+      "stored": 4821,
+      "published": 4821,
+      "scored": 4821,
+      "leaderboard_activities": 4821,
+      "published_per_second": 64.8,
+      "scored_per_second": 64.8,
+      "max_outbox_backlog": 4546,
+      "max_kafka_lag": 22,
+      "end_to_end_p50_s": 36.13,
+      "end_to_end_p99_s": 53.25
+    }
+  },
+  {
+    "run_id": "tuned-r2-100-1798290058",
+    "commit": "396227c",
+    "duration": "20s",
+    "scoring_catch_up": false,
+    "drained": true,
+    "settings": {
+      "outbox_poll_interval_seconds": "0.05",
+      "outbox_batch_size": "500"
+    },
+    "machine": {
+      "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+      "cores": 4,
+      "memory_gib": 16
+    },
+    "k6": {
+      "target_rps": 100,
+      "requests": 2001,
+      "achieved_rps": 100.00699035868195,
+      "accepted": 2001,
+      "dropped": 0,
+      "latency_ms": {
+        "p50": 4.580357,
+        "p95": 6.664987,
+        "p99": 8.262665,
+        "max": 15.50951
+      }
+    },
+    "pipeline": {
+      "stored": 2001,
+      "published": 2001,
+      "scored": 2001,
+      "leaderboard_activities": 2001,
+      "published_per_second": 100.0,
+      "scored_per_second": 100.0,
+      "max_outbox_backlog": 10,
+      "max_kafka_lag": 3,
+      "end_to_end_p50_s": 0.05,
+      "end_to_end_p99_s": 0.08
+    }
+  },
+  {
+    "run_id": "tuned-r2-200-1798290079",
+    "commit": "396227c",
+    "duration": "20s",
+    "scoring_catch_up": false,
+    "drained": true,
+    "settings": {
+      "outbox_poll_interval_seconds": "0.05",
+      "outbox_batch_size": "500"
+    },
+    "machine": {
+      "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+      "cores": 4,
+      "memory_gib": 16
+    },
+    "k6": {
+      "target_rps": 200,
+      "requests": 4001,
+      "achieved_rps": 199.90984649513925,
+      "accepted": 4001,
+      "dropped": 0,
+      "latency_ms": {
+        "p50": 9.533216,
+        "p95": 22.008948,
+        "p99": 90.694709,
+        "max": 133.548372
+      }
+    },
+    "pipeline": {
+      "stored": 4001,
+      "published": 4001,
+      "scored": 4001,
+      "leaderboard_activities": 4001,
+      "published_per_second": 194.3,
+      "scored_per_second": 194.1,
+      "max_outbox_backlog": 322,
+      "max_kafka_lag": 12,
+      "end_to_end_p50_s": 1.06,
+      "end_to_end_p99_s": 1.58
+    }
+  },
+  {
+    "run_id": "tuned-r2-500-1798290103",
+    "commit": "396227c",
+    "duration": "20s",
+    "scoring_catch_up": false,
+    "drained": true,
+    "settings": {
+      "outbox_poll_interval_seconds": "0.05",
+      "outbox_batch_size": "500"
+    },
+    "machine": {
+      "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+      "cores": 4,
+      "memory_gib": 16
+    },
+    "k6": {
+      "target_rps": 500,
+      "requests": 4644,
+      "achieved_rps": 214.95777422227445,
+      "accepted": 4644,
+      "dropped": 5357,
+      "latency_ms": {
+        "p50": 2289.6900545,
+        "p95": 2839.5228587999995,
+        "p99": 4340.3706530599975,
+        "max": 4703.54519
+      }
+    },
+    "pipeline": {
+      "stored": 4644,
+      "published": 4644,
+      "scored": 4644,
+      "leaderboard_activities": 4644,
+      "published_per_second": 156.8,
+      "scored_per_second": 156.6,
+      "max_outbox_backlog": 4317,
+      "max_kafka_lag": 70,
+      "end_to_end_p50_s": 13.89,
+      "end_to_end_p99_s": 19.82
+    }
+  },
+  {
+    "run_id": "catchup-r2-200-1798290146",
+    "commit": "396227c",
+    "duration": "20s",
+    "scoring_catch_up": true,
+    "drained": true,
+    "settings": {
+      "outbox_poll_interval_seconds": "0.05",
+      "outbox_batch_size": "500"
+    },
+    "machine": {
+      "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+      "cores": 4,
+      "memory_gib": 16
+    },
+    "k6": {
+      "target_rps": 200,
+      "requests": 4001,
+      "achieved_rps": 199.9390274816866,
+      "accepted": 4001,
+      "dropped": 0,
+      "latency_ms": {
+        "p50": 8.247849,
+        "p95": 15.755172,
+        "p99": 49.54905,
+        "max": 110.981368
+      }
+    },
+    "pipeline": {
+      "stored": 4001,
+      "published": 4001,
+      "scored": 4001,
+      "leaderboard_activities": 4001,
+      "published_per_second": 197.5,
+      "scored_per_second": 287.0,
+      "max_outbox_backlog": 186,
+      "max_kafka_lag": 4001,
+      "end_to_end_p50_s": 36.54,
+      "end_to_end_p99_s": 48.64
+    }
+  },
+  {
+    "run_id": "default-r3-50-1798290223",
+    "commit": "396227c",
+    "duration": "20s",
+    "scoring_catch_up": false,
+    "drained": true,
+    "settings": {
+      "outbox_poll_interval_seconds": "1.0",
+      "outbox_batch_size": "100"
+    },
+    "machine": {
+      "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+      "cores": 4,
+      "memory_gib": 16
+    },
+    "k6": {
+      "target_rps": 50,
+      "requests": 1001,
+      "achieved_rps": 50.02288241536026,
+      "accepted": 1001,
+      "dropped": 0,
+      "latency_ms": {
+        "p50": 5.167993,
+        "p95": 6.762249,
+        "p99": 8.622756,
+        "max": 61.450297
+      }
+    },
+    "pipeline": {
+      "stored": 1001,
+      "published": 1001,
+      "scored": 1001,
+      "leaderboard_activities": 1001,
+      "published_per_second": 49.6,
+      "scored_per_second": 49.6,
+      "max_outbox_backlog": 59,
+      "max_kafka_lag": 15,
+      "end_to_end_p50_s": 0.63,
+      "end_to_end_p99_s": 1.13
+    }
+  },
+  {
+    "run_id": "default-r3-100-1798290247",
+    "commit": "396227c",
+    "duration": "20s",
+    "scoring_catch_up": false,
+    "drained": true,
+    "settings": {
+      "outbox_poll_interval_seconds": "1.0",
+      "outbox_batch_size": "100"
+    },
+    "machine": {
+      "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+      "cores": 4,
+      "memory_gib": 16
+    },
+    "k6": {
+      "target_rps": 100,
+      "requests": 2001,
+      "achieved_rps": 100.00966001852672,
+      "accepted": 2001,
+      "dropped": 0,
+      "latency_ms": {
+        "p50": 4.406745,
+        "p95": 6.362503,
+        "p99": 8.70693,
+        "max": 14.360409
+      }
+    },
+    "pipeline": {
+      "stored": 2001,
+      "published": 2001,
+      "scored": 2001,
+      "leaderboard_activities": 2001,
+      "published_per_second": 80.2,
+      "scored_per_second": 80.0,
+      "max_outbox_backlog": 495,
+      "max_kafka_lag": 36,
+      "end_to_end_p50_s": 3.14,
+      "end_to_end_p99_s": 5.63
+    }
+  },
+  {
+    "run_id": "default-r3-200-1798290274",
+    "commit": "396227c",
+    "duration": "20s",
+    "scoring_catch_up": false,
+    "drained": true,
+    "settings": {
+      "outbox_poll_interval_seconds": "1.0",
+      "outbox_batch_size": "100"
+    },
+    "machine": {
+      "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+      "cores": 4,
+      "memory_gib": 16
+    },
+    "k6": {
+      "target_rps": 200,
+      "requests": 4001,
+      "achieved_rps": 199.946344565849,
+      "accepted": 4001,
+      "dropped": 0,
+      "latency_ms": {
+        "p50": 3.986934,
+        "p95": 10.539563,
+        "p99": 15.077895,
+        "max": 23.668229
+      }
+    },
+    "pipeline": {
+      "stored": 4001,
+      "published": 4001,
+      "scored": 4001,
+      "leaderboard_activities": 4001,
+      "published_per_second": 79.9,
+      "scored_per_second": 79.9,
+      "max_outbox_backlog": 2601,
+      "max_kafka_lag": 23,
+      "end_to_end_p50_s": 17.26,
+      "end_to_end_p99_s": 30.22
+    }
+  },
+  {
+    "run_id": "default-r3-500-1798290327",
+    "commit": "396227c",
+    "duration": "20s",
+    "scoring_catch_up": false,
+    "drained": true,
+    "settings": {
+      "outbox_poll_interval_seconds": "1.0",
+      "outbox_batch_size": "100"
+    },
+    "machine": {
+      "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+      "cores": 4,
+      "memory_gib": 16
+    },
+    "k6": {
+      "target_rps": 500,
+      "requests": 5009,
+      "achieved_rps": 235.48162831077042,
+      "accepted": 5009,
+      "dropped": 4992,
+      "latency_ms": {
+        "p50": 2065.78947,
+        "p95": 2318.7310909999987,
+        "p99": 4338.224143960001,
+        "max": 4623.674585
+      }
+    },
+    "pipeline": {
+      "stored": 5009,
+      "published": 5009,
+      "scored": 5009,
+      "leaderboard_activities": 5009,
+      "published_per_second": 65.5,
+      "scored_per_second": 65.5,
+      "max_outbox_backlog": 4702,
+      "max_kafka_lag": 23,
+      "end_to_end_p50_s": 36.12,
+      "end_to_end_p99_s": 54.81
+    }
+  },
+  {
+    "run_id": "default-r3-1000-1798290407",
+    "commit": "396227c",
+    "duration": "20s",
+    "scoring_catch_up": false,
+    "drained": true,
+    "settings": {
+      "outbox_poll_interval_seconds": "1.0",
+      "outbox_batch_size": "100"
+    },
+    "machine": {
+      "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+      "cores": 4,
+      "memory_gib": 16
+    },
+    "k6": {
+      "target_rps": 1000,
+      "requests": 4858,
+      "achieved_rps": 226.27032123193683,
+      "accepted": 4858,
+      "dropped": 15142,
+      "latency_ms": {
+        "p50": 2183.4072965,
+        "p95": 2721.5981419999994,
+        "p99": 5043.209811950001,
+        "max": 5549.910071
+      }
+    },
+    "pipeline": {
+      "stored": 4858,
+      "published": 4858,
+      "scored": 4858,
+      "leaderboard_activities": 4858,
+      "published_per_second": 64.8,
+      "scored_per_second": 64.8,
+      "max_outbox_backlog": 4552,
+      "max_kafka_lag": 16,
+      "end_to_end_p50_s": 35.35,
+      "end_to_end_p99_s": 53.68
+    }
+  },
+  {
+    "run_id": "tuned-r3-100-1798290507",
+    "commit": "396227c",
+    "duration": "20s",
+    "scoring_catch_up": false,
+    "drained": true,
+    "settings": {
+      "outbox_poll_interval_seconds": "0.05",
+      "outbox_batch_size": "500"
+    },
+    "machine": {
+      "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+      "cores": 4,
+      "memory_gib": 16
+    },
+    "k6": {
+      "target_rps": 100,
+      "requests": 2001,
+      "achieved_rps": 100.0056756994287,
+      "accepted": 2001,
+      "dropped": 0,
+      "latency_ms": {
+        "p50": 4.812456,
+        "p95": 7.158718,
+        "p99": 8.762456,
+        "max": 33.790738
+      }
+    },
+    "pipeline": {
+      "stored": 2001,
+      "published": 2001,
+      "scored": 2001,
+      "leaderboard_activities": 2001,
+      "published_per_second": 99.9,
+      "scored_per_second": 99.9,
+      "max_outbox_backlog": 13,
+      "max_kafka_lag": 4,
+      "end_to_end_p50_s": 0.05,
+      "end_to_end_p99_s": 0.09
+    }
+  },
+  {
+    "run_id": "tuned-r3-200-1798290528",
+    "commit": "396227c",
+    "duration": "20s",
+    "scoring_catch_up": false,
+    "drained": true,
+    "settings": {
+      "outbox_poll_interval_seconds": "0.05",
+      "outbox_batch_size": "500"
+    },
+    "machine": {
+      "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+      "cores": 4,
+      "memory_gib": 16
+    },
+    "k6": {
+      "target_rps": 200,
+      "requests": 4001,
+      "achieved_rps": 199.93736759324293,
+      "accepted": 4001,
+      "dropped": 0,
+      "latency_ms": {
+        "p50": 7.696182,
+        "p95": 17.867787,
+        "p99": 66.878609,
+        "max": 120.1081
+      }
+    },
+    "pipeline": {
+      "stored": 4001,
+      "published": 4001,
+      "scored": 4001,
+      "leaderboard_activities": 4001,
+      "published_per_second": 198.8,
+      "scored_per_second": 198.7,
+      "max_outbox_backlog": 115,
+      "max_kafka_lag": 4,
+      "end_to_end_p50_s": 0.35,
+      "end_to_end_p99_s": 0.53
+    }
+  },
+  {
+    "run_id": "tuned-r3-500-1798290549",
+    "commit": "396227c",
+    "duration": "20s",
+    "scoring_catch_up": false,
+    "drained": true,
+    "settings": {
+      "outbox_poll_interval_seconds": "0.05",
+      "outbox_batch_size": "500"
+    },
+    "machine": {
+      "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+      "cores": 4,
+      "memory_gib": 16
+    },
+    "k6": {
+      "target_rps": 500,
+      "requests": 4787,
+      "achieved_rps": 223.6212621343181,
+      "accepted": 4787,
+      "dropped": 5213,
+      "latency_ms": {
+        "p50": 2202.559945,
+        "p95": 2515.6852622999995,
+        "p99": 4376.101942320002,
+        "max": 4702.850191
+      }
+    },
+    "pipeline": {
+      "stored": 4787,
+      "published": 4787,
+      "scored": 4787,
+      "leaderboard_activities": 4787,
+      "published_per_second": 163.1,
+      "scored_per_second": 162.7,
+      "max_outbox_backlog": 4435,
+      "max_kafka_lag": 55,
+      "end_to_end_p50_s": 13.98,
+      "end_to_end_p99_s": 19.58
+    }
+  },
+  {
+    "run_id": "catchup-r3-200-1798290592",
+    "commit": "396227c",
+    "duration": "20s",
+    "scoring_catch_up": true,
+    "drained": true,
+    "settings": {
+      "outbox_poll_interval_seconds": "0.05",
+      "outbox_batch_size": "500"
+    },
+    "machine": {
+      "cpu": "Intel(R) Xeon(R) Processor @ 2.10GHz",
+      "cores": 4,
+      "memory_gib": 16
+    },
+    "k6": {
+      "target_rps": 200,
+      "requests": 4001,
+      "achieved_rps": 199.9398810711133,
+      "accepted": 4001,
+      "dropped": 0,
+      "latency_ms": {
+        "p50": 9.601892,
+        "p95": 47.002643,
+        "p99": 73.006752,
+        "max": 121.184824
+      }
+    },
+    "pipeline": {
+      "stored": 4001,
+      "published": 4001,
+      "scored": 4001,
+      "leaderboard_activities": 4001,
+      "published_per_second": 193.7,
+      "scored_per_second": 288.7,
+      "max_outbox_backlog": 563,
+      "max_kafka_lag": 4001,
+      "end_to_end_p50_s": 150.25,
+      "end_to_end_p99_s": 161.99
+    }
+  }
+]

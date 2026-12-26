@@ -1,0 +1,91 @@
+# FitQuest Architecture
+
+Why the system is built this way is recorded in [ADR-001](./adr/ADR-001-event-driven-polyglot-architecture.md). Event formats are in [events.md](./events.md).
+
+## Data Flow
+
+```mermaid
+flowchart TB
+    client([Client])
+
+    subgraph ingestion["ingestion-service (Python, FastAPI) :8000"]
+        api["POST /api/v1/activities/complete"]
+        worker["Outbox worker"]
+    end
+
+    subgraph pg["PostgreSQL 16"]
+        subgraph ing_schema["schema: ingestion"]
+            raw[("raw_activities")]
+            outbox[("outbox_events")]
+        end
+        subgraph score_schema["schema: scoring"]
+            processed[("processed_events")]
+            boards[("squad_leaderboards<br/>squad_member_stats")]
+        end
+    end
+
+    subgraph kafka["Apache Kafka 3.7 (KRaft)"]
+        topic[["fitquest.activities<br/>3 partitions, key = squad_id"]]
+        dlt[["fitquest.activities.DLT<br/>1 partition"]]
+    end
+
+    subgraph scoring["scoring-service (Java 21, Spring Boot) :8080"]
+        consumer["Kafka consumer"]
+        read["GET leaderboards, challenges"]
+        admin["Admin DLT inspect and replay"]
+    end
+
+    client -->|"1. submit activity"| api
+    api -->|"2. one transaction"| raw
+    api -->|"2. one transaction"| outbox
+    outbox -->|"3. poll PENDING rows"| worker
+    worker -->|"4. publish, then mark PUBLISHED"| topic
+    topic -->|"5. consume"| consumer
+    consumer -->|"6. one transaction"| processed
+    consumer -->|"6. one transaction"| boards
+    consumer -.->|"malformed, or 3 retries failed"| dlt
+    dlt -.-> admin
+    admin -.->|"corrected event"| topic
+    boards --> read
+    read -->|"7. query"| client
+```
+
+The API answers `202` after step 2. Scores therefore lag behind submissions; [benchmarks.md](./benchmarks.md) shows by how much.
+
+## Partitioning
+
+```mermaid
+flowchart LR
+    a["Squad A events"] --> hash{{"hash(squad_id)"}}
+    b["Squad B events"] --> hash
+    c["Squad C events"] --> hash
+    hash --> p0["Partition 0"]
+    hash --> p1["Partition 1"]
+    hash --> p2["Partition 2"]
+    p0 --> group["Consumer group<br/>fitquest-scoring-group"]
+    p1 --> group
+    p2 --> group
+```
+
+A squad always maps to the same partition, and each partition is read by one consumer at a time. A squad's leaderboard row therefore has a single writer and needs no lock. The scoring service currently runs one consumer thread for all three partitions; three is the most that could work in parallel without adding partitions.
+
+## Storage Boundaries
+
+| Schema | Written and read by | Tables |
+| :--- | :--- | :--- |
+| `ingestion` | `ingestion-service` only | `raw_activities`, `outbox_events` |
+| `scoring` | `scoring-service` only | `processed_events`, `squad_leaderboards`, `squad_member_stats` |
+
+The services share one PostgreSQL instance but never read each other's schema. Kafka is the only link between them. The shared instance is still a shared point of failure.
+
+## What Happens When Something Fails
+
+| Failure | Behaviour |
+| :--- | :--- |
+| Client loses the response and retries with the same `event_id` | The original `202` is returned; nothing is stored or published again |
+| Kafka is down | The API still accepts activities; they wait in `outbox_events` |
+| The outbox worker stops after publishing but before marking the row | The event is published again and skipped through `processed_events` |
+| Malformed or invalid event | Sent straight to the DLT; later events continue |
+| Another scoring error | Retried after 1, 2 and 4 seconds, then sent to the DLT |
+| PostgreSQL is down | The API returns `500`. The consumer waits at its current offset, retrying at most 10 seconds apart, and resumes when the database returns. Nothing goes to the DLT because of the outage |
+| PostgreSQL stops responding during a query | The scoring service gives up on the query after 30 seconds, then waits as above |
