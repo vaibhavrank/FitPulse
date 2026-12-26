@@ -27,13 +27,29 @@ spring:
       group-id: ${KAFKA_CONSUMER_GROUP_ID:fitquest-scoring-group}
       auto-offset-reset: earliest
       enable-auto-commit: false
+      max-poll-records: ${KAFKA_MAX_POLL_RECORDS:50}
       key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
       value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      properties:
+        max.poll.interval.ms: ${KAFKA_MAX_POLL_INTERVAL_MS:300000}
+    producer:
+      acks: all
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      properties:
+        enable.idempotence: true
 
 fitquest:
   kafka:
     topics:
       activities: ${KAFKA_ACTIVITIES_TOPIC:fitquest.activities}
+      activities-dlt: ${KAFKA_ACTIVITIES_DLT_TOPIC:fitquest.activities.DLT}
+    retry:
+      initial-interval-ms: ${KAFKA_RETRY_INITIAL_INTERVAL_MS:1000}
+      multiplier: ${KAFKA_RETRY_MULTIPLIER:2.0}
+      max-retries: ${KAFKA_RETRY_MAX_RETRIES:3}
+  admin:
+    api-key: ${ADMIN_API_KEY:}
 
 management:
   endpoints:

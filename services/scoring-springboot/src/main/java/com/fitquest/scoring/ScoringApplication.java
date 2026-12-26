@@ -1,10 +1,13 @@
 package com.fitquest.scoring;
 
+import com.fitquest.scoring.config.AdminProperties;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.boot.context.properties.EnableConfigurationProperties;
 
 /** Entrypoint for the FitQuest scoring and CQRS query service. */
 @SpringBootApplication
+@EnableConfigurationProperties(AdminProperties.class)
 public class ScoringApplication {
 
     public static void main(String[] args) {

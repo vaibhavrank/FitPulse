@@ -146,7 +146,9 @@ services:
       POSTGRES_SCHEMA: scoring
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       KAFKA_ACTIVITIES_TOPIC: fitquest.activities
+      KAFKA_ACTIVITIES_DLT_TOPIC: ${KAFKA_ACTIVITIES_DLT_TOPIC:-fitquest.activities.DLT}
       KAFKA_CONSUMER_GROUP_ID: ${KAFKA_CONSUMER_GROUP_ID:-fitquest-scoring-group}
+      ADMIN_API_KEY: ${ADMIN_API_KEY:-fitquest-local-admin-key}
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/actuator/health || exit 1"]
       interval: 10s

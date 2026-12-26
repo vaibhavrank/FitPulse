@@ -1,6 +1,7 @@
 package com.fitquest.scoring.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
 
 import java.util.List;
 import org.apache.kafka.clients.consumer.ConsumerConfig;
@@ -9,7 +10,10 @@ import org.junit.jupiter.api.Test;
 import org.springframework.boot.autoconfigure.kafka.KafkaProperties;
 import org.springframework.kafka.config.ConcurrentKafkaListenerContainerFactory;
 import org.springframework.kafka.core.ConsumerFactory;
+import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.kafka.listener.ContainerProperties;
+import org.springframework.kafka.listener.DeadLetterPublishingRecoverer;
+import org.springframework.kafka.listener.DefaultErrorHandler;
 
 class KafkaConsumerConfigTest {
 
@@ -36,12 +40,17 @@ class KafkaConsumerConfigTest {
     }
 
     @Test
-    void listenerContainerFactoryUsesRecordAckMode() {
+    @SuppressWarnings("unchecked")
+    void listenerContainerFactoryUsesRecordAckModeAndCommonErrorHandler() {
         KafkaProperties properties = new KafkaProperties();
         ConsumerFactory<String, String> consumerFactory = config.consumerFactory(properties);
+        KafkaTemplate<String, String> kafkaTemplate = mock(KafkaTemplate.class);
+        DeadLetterPublishingRecoverer recoverer =
+                config.deadLetterPublishingRecoverer(kafkaTemplate, "fitquest.activities.DLT");
+        DefaultErrorHandler errorHandler = config.commonErrorHandler(recoverer, 1000L, 2.0, 3);
 
         ConcurrentKafkaListenerContainerFactory<String, String> containerFactory =
-                config.kafkaListenerContainerFactory(consumerFactory);
+                config.kafkaListenerContainerFactory(consumerFactory, errorHandler);
 
         assertThat(containerFactory.getConsumerFactory()).isSameAs(consumerFactory);
         assertThat(containerFactory.getContainerProperties().getAckMode())
