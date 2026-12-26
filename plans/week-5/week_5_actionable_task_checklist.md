@@ -14,4 +14,4 @@
 - [x] **T5.3.1:** `/health` (FastAPI) and `/actuator/health` with liveness/readiness groups (Spring Boot), used by the Compose healthchecks.
 
 ## Phase 4: Checkpoint
-- [ ] **T5.4.1:** Confirm the pipeline passes on a pull request.
+- [x] **T5.4.1:** Confirm the pipeline passes on a pull request.
