@@ -19,3 +19,4 @@ Central directory for the 8-week roadmap, weekly implementation plans, and actio
 | **Step 4:** Android App | [implementation_plan.md](./step-4-android-app/implementation_plan.md) | — | Implemented in `mobile/`; not yet tried on a phone |
 | **Step 5:** Territories | [implementation_plan.md](./step-5-territories/implementation_plan.md) | — | Implemented |
 | **Step 6:** Challenges | [implementation_plan.md](./step-6-challenges/implementation_plan.md) | — | Implemented |
+| **Step 7:** Push Notifications | [implementation_plan.md](./step-7-push-notifications/implementation_plan.md) | — | Implemented; needs a Firebase project to send real alerts |

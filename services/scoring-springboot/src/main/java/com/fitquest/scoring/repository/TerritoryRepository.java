@@ -48,6 +48,16 @@ public interface TerritoryRepository extends Repository<Territory, String> {
             @Param("centerLongitude") double centerLongitude,
             @Param("centerLatitude") double centerLatitude);
 
+    /** Lock an area and return the squad that controls it, or null if nobody does. */
+    @Query(
+            nativeQuery = true,
+            value =
+                    """
+                    SELECT squad_id FROM scoring.territories
+                    WHERE territory_id = :territoryId FOR UPDATE
+                    """)
+    UUID lockAndFindController(@Param("territoryId") String territoryId);
+
     int countBySquadId(UUID squadId);
 
     /** Return areas whose centre is in the box, most recently claimed first. */

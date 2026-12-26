@@ -28,6 +28,9 @@ public class ChallengeRepository {
             END
             """;
 
+    /** A challenge that has just reached its target, and when that happened. */
+    public record Completed(UUID challengeId, String title, OffsetDateTime completedAt) {}
+
     private final JdbcClient jdbc;
 
     public ChallengeRepository(JdbcClient jdbc) {
@@ -77,9 +80,9 @@ public class ChallengeRepository {
      * added at the same moment could miss each other.
      *
      * @param occurredAt only look at challenges that were running at this time, or null for all
-     * @return IDs of the challenges completed by this call
+     * @return the challenges completed by this call
      */
-    public List<UUID> completeReached(UUID squadId, OffsetDateTime occurredAt) {
+    public List<Completed> completeReached(UUID squadId, OffsetDateTime occurredAt) {
         return jdbc.sql(
                         """
                         UPDATE scoring.challenges AS done
@@ -106,12 +109,16 @@ public class ChallengeRepository {
                             GROUP BY running.challenge_id
                         ) reached
                         WHERE done.challenge_id = reached.challenge_id
-                        RETURNING done.challenge_id
+                        RETURNING done.challenge_id, done.title, done.completed_at
                         """
                                 .formatted(CONTRIBUTION))
                 .param("squadId", squadId)
                 .param("occurredAt", occurredAt)
-                .query(UUID.class)
+                .query((row, number) ->
+                        new Completed(
+                                row.getObject("challenge_id", UUID.class),
+                                row.getString("title"),
+                                row.getObject("completed_at", OffsetDateTime.class)))
                 .list();
     }
 

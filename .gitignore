@@ -7,7 +7,9 @@
 *.p12
 *.jks
 google-services.json
-firebase-adminsdk-*.json
+*firebase-adminsdk-*.json
+/secrets/*
+!/secrets/.gitkeep
 
 # Python / FastAPI / Pytest / Ruff / Mypy
 __pycache__/

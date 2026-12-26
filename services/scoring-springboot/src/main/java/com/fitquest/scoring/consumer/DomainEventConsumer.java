@@ -49,7 +49,10 @@ abstract class DomainEventConsumer<E extends DomainEvent> {
         try {
             E event = deserializeAndValidate(record.value());
             putMdcIfPresent(MDC_EVENT_ID, event.eventId().toString());
-            putMdcIfPresent(MDC_SQUAD_ID, event.squadId().toString());
+            MDC.remove(MDC_SQUAD_ID);
+            if (event.squadId() != null) {
+                MDC.put(MDC_SQUAD_ID, event.squadId().toString());
+            }
 
             handleUnlessDatabaseIsDown(event);
         } finally {

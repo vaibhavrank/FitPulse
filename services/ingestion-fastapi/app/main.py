@@ -10,7 +10,7 @@ from app.config import Settings, get_settings
 from app.db import get_session_factory
 from app.outbox_worker import OutboxWorker
 from app.producer import KafkaProducerWrapper
-from app.routers import activities, auth, challenges, health, squads
+from app.routers import activities, auth, challenges, devices, health, squads
 
 
 def create_app(
@@ -56,6 +56,7 @@ def create_app(
     application.include_router(squads.router)
     application.include_router(activities.router)
     application.include_router(challenges.router)
+    application.include_router(devices.router)
     return application
 
 

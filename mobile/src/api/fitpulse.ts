@@ -90,6 +90,9 @@ export class FitPulseApi {
     if (token) await this.post('/auth/logout', { refresh_token: token }).catch(() => {});
   }
 
+  registerPhone = (token: string) => this.post<void>('/devices/register', { token });
+  unregisterPhone = (token: string) => this.post<void>('/devices/unregister', { token });
+
   squads = () => this.get<Squad[]>('/squads');
   createSquad = (name: string) => this.post<Squad>('/squads', { name });
   joinSquad = (code: string) => this.post<Squad>('/squads/join', { invite_code: code });

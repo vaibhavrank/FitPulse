@@ -6,6 +6,7 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { Provider } from 'react-redux';
 
 import { styles as ui } from './src/components/ui';
+import { phone } from './src/push';
 import { HistoryScreen } from './src/screens/HistoryScreen';
 import { MapScreen } from './src/screens/MapScreen';
 import { RecordScreen } from './src/screens/RecordScreen';
@@ -46,6 +47,7 @@ function Home({ user }: { user: User }) {
   const [tab, setTab] = useState<Tab>('Record');
   const squads = useSquads(user.id);
   useAutomaticSync();
+  usePushNotifications(user.id);
 
   return (
     <>
@@ -96,6 +98,17 @@ function useAutomaticSync() {
       clearInterval(timer);
     };
   }, []);
+}
+
+/** Ask for permission, then register this phone for alerts. Tries again on reconnecting. */
+function usePushNotifications(userId: string) {
+  useEffect(() => {
+    void phone.register(userId);
+    const network = Network.addNetworkStateListener(({ isConnected }) => {
+      if (isConnected) void phone.register(userId);
+    });
+    return () => network.remove();
+  }, [userId]);
 }
 
 const styles = StyleSheet.create({

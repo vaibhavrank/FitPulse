@@ -7,5 +7,6 @@ public interface DomainEvent {
 
     UUID eventId();
 
+    /** The squad that the event is about, or null if it is not about one squad. */
     UUID squadId();
 }

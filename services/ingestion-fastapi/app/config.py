@@ -17,6 +17,7 @@ class Settings(BaseSettings):
     kafka_topic: str = "fitquest.activities"
     kafka_territories_topic: str = "fitquest.territories"
     kafka_challenges_topic: str = "fitquest.challenges"
+    kafka_members_topic: str = "fitquest.members"
 
     outbox_poll_interval_seconds: float = Field(default=1.0, gt=0)
     outbox_batch_size: int = Field(default=100, gt=0)

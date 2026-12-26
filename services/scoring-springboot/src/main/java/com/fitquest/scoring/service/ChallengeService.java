@@ -5,6 +5,7 @@ import com.fitquest.scoring.dto.ChallengeCreatedEvent;
 import com.fitquest.scoring.dto.ChallengeResponse;
 import com.fitquest.scoring.entity.ProcessedEvent;
 import com.fitquest.scoring.repository.ChallengeRepository;
+import com.fitquest.scoring.repository.ChallengeRepository.Completed;
 import com.fitquest.scoring.repository.ProcessedEventRepository;
 import com.fitquest.scoring.repository.SquadLeaderboardRepository;
 import java.time.ZoneOffset;
@@ -27,14 +28,17 @@ public class ChallengeService {
     private final ProcessedEventRepository processedEventRepository;
     private final SquadLeaderboardRepository squadLeaderboardRepository;
     private final ChallengeRepository challengeRepository;
+    private final NotificationService notificationService;
 
     public ChallengeService(
             ProcessedEventRepository processedEventRepository,
             SquadLeaderboardRepository squadLeaderboardRepository,
-            ChallengeRepository challengeRepository) {
+            ChallengeRepository challengeRepository,
+            NotificationService notificationService) {
         this.processedEventRepository = processedEventRepository;
         this.squadLeaderboardRepository = squadLeaderboardRepository;
         this.challengeRepository = challengeRepository;
+        this.notificationService = notificationService;
     }
 
     /** Add a challenge once. Activities that were scored before it arrived count too. */
@@ -47,7 +51,7 @@ public class ChallengeService {
         squadLeaderboardRepository.createIfMissing(event.squadId());
         squadLeaderboardRepository.lock(event.squadId());
         challengeRepository.addChallenge(event);
-        logCompleted(challengeRepository.completeReached(event.squadId(), null));
+        announce(event.squadId(), challengeRepository.completeReached(event.squadId(), null));
         processedEventRepository.save(
                 new ProcessedEvent(
                         event.eventId(),
@@ -62,7 +66,9 @@ public class ChallengeService {
     @Transactional(propagation = Propagation.MANDATORY)
     public void countActivity(ActivityCompletedEvent event) {
         challengeRepository.addActivity(event);
-        logCompleted(challengeRepository.completeReached(event.squadId(), event.occurredAt()));
+        announce(
+                event.squadId(),
+                challengeRepository.completeReached(event.squadId(), event.occurredAt()));
     }
 
     @Transactional(readOnly = true)
@@ -70,7 +76,11 @@ public class ChallengeService {
         return challengeRepository.findBySquad(squadId, MAX_RESULTS);
     }
 
-    private void logCompleted(List<UUID> challengeIds) {
-        challengeIds.forEach(id -> log.info("Challenge completed challenge_id={}", id));
+    private void announce(UUID squadId, List<Completed> challenges) {
+        for (Completed challenge : challenges) {
+            log.info("Challenge completed challenge_id={}", challenge.challengeId());
+            notificationService.challengeCompleted(
+                    squadId, challenge.challengeId(), challenge.title(), challenge.completedAt());
+        }
     }
 }

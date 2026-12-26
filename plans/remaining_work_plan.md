@@ -10,8 +10,8 @@ Weeks 1–6 of the [roadmap](./README.md) are built. This plan orders what is le
 | 4. Android app | Sign-in, GPS tracking, offline queue | 1, 3 | [Built](./step-4-android-app/implementation_plan.md), not yet tried on a phone |
 | 5. Territories | Areas claimed from GPS routes | 3 | [Built](./step-5-territories/implementation_plan.md) |
 | 6. Challenges | Squad goals with targets and completion | 1 | [Built](./step-6-challenges/implementation_plan.md) |
-| 7. Push notifications | Alerts for challenges, territories and streaks | 4, 5, 6 | Next |
-| 8. Release | Installable Android app and final documentation | 4–7 | Planned |
+| 7. Push notifications | Alerts for challenges, territories and streaks | 4, 5, 6 | [Built](./step-7-push-notifications/implementation_plan.md), not yet tried with a real Firebase project |
+| 8. Release | Installable Android app and final documentation | 4–7 | Next |
 
 Login comes first because the Android app, offline sync and notifications all need to know who the user is. Challenges come before notifications because "challenge completed" is one of the alerts.
 

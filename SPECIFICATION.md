@@ -5,8 +5,8 @@
 | Service | Tech Stack | Port | Database Schema / Ownership | Responsibilities |
 | :--- | :--- | :--- | :--- | :--- |
 | **`ingestion-service`** | Python 3.11+, FastAPI, SQLAlchemy, Confluent Kafka | `8000` | `ingestion` schema (`users`, `auth_sessions`, `squads`, `squad_members`, `raw_activities`, `activity_routes`, `outbox_events`, `device_tokens`) | Mobile REST ingestion, offline batch sync, JWT auth, Outbox event publishing. |
-| **`scoring-service`** | Java 21, Spring Boot 3.3+, Spring Data JPA, Spring Kafka | `8080` | `scoring` schema (`processed_events`, `squad_leaderboards`, `squad_member_stats`, `territories`, `challenges`, `scored_activities`) | Event consumption, XP/streak engine, leaderboard CQRS read APIs, DLT replay, FCM notifications. |
-| **`kafka`** | Apache Kafka 3.7+ (KRaft Mode, No ZooKeeper) | `9092` (host) / `29092` (internal) | N/A | Event backbone (`fitquest.activities`, `fitquest.territories`, `fitquest.challenges`, `.DLT` topics). |
+| **`scoring-service`** | Java 21, Spring Boot 3.3+, Spring Data JPA, Spring Kafka | `8080` | `scoring` schema (`processed_events`, `squad_leaderboards`, `squad_member_stats`, `territories`, `challenges`, `scored_activities`, `members`, `member_squads`, `member_devices`, `notifications`) | Event consumption, XP/streak engine, leaderboard CQRS read APIs, DLT replay, FCM notifications. |
+| **`kafka`** | Apache Kafka 3.7+ (KRaft Mode, No ZooKeeper) | `9092` (host) / `29092` (internal) | N/A | Event backbone (`fitquest.activities`, `fitquest.territories`, `fitquest.challenges`, `fitquest.members`, `.DLT` topics). |
 | **`postgres`** | PostgreSQL 16 | `5432` | Single instance, logically isolated schemas (`ingestion`, `scoring`) | Durable relational persistence. |
 
 ## 2. Kafka Topic Topology
@@ -29,12 +29,18 @@
   - Events carried: `ChallengeCreatedEvent`
 - **`fitquest.challenges.DLT`**
   - Partitions: `1` | Replication Factor: `1`
+- **`fitquest.members`**
+  - Partitions: `3` | Replication Factor: `1`
+  - Partition Key: `user_id` (UUID string)
+  - Events carried: `MemberUpdatedEvent`
+- **`fitquest.members.DLT`**
+  - Partitions: `1` | Replication Factor: `1`
 
 ## 3. Canonical Event Envelope & Headers
 Every Kafka message emitted onto the bus must include:
 - **Kafka Record Headers:**
   - `event_id`: UUIDv4 string
-  - `event_type`: `activity.completed` | `territory.claimed` | `challenge.created`
+  - `event_type`: `activity.completed` | `territory.claimed` | `challenge.created` | `member.updated`
   - `schema_version`: `1.0.0`
   - `trace_id`: W3C / UUID trace identifier
   - `occurred_at`: ISO-8601 UTC timestamp
@@ -55,7 +61,8 @@ Every endpoint except `/health` and the first four needs an access token (`Autho
 - `POST /api/v1/squads/{squadId}/challenges` — Start a challenge for a squad the user belongs to.
 - `POST /api/v1/activities/complete` — Real-time single activity completion for a squad the user belongs to. The user comes from the token and XP is calculated by the server. Accepts an optional client-generated `event_id` (UUIDv4) as an idempotency key.
 - `POST /api/v1/activities/sync` — Up to 50 workouts finished offline, each with a GPS route or a distance. Returns one result per workout.
-- `POST /api/v1/devices/register` — Register Android FCM device token.
+- `POST /api/v1/devices/register` — Send the signed-in user's alerts to this phone (FCM device token).
+- `POST /api/v1/devices/unregister` — Stop sending alerts to this phone.
 - `GET /health` — Service & Kafka producer liveness probe.
 
 ### Spring Boot (`scoring-service` - Port `8080`)

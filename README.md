@@ -15,6 +15,7 @@ flowchart LR
 
 - **Squads compete for the map.** Going around an area on a GPS workout claims it, until another squad goes around it later.
 - **Squads set themselves goals.** A challenge counts distance, XP or workouts by when they happened, even if they sync late.
+- **Phones get alerts** when a squad completes a challenge, loses territory or is about to lose its streak.
 - **People submit only as themselves.** Activities need a sign-in and membership of the squad, and the server calculates XP.
 - **Accepted activities are not lost.** The activity and its event are saved together before the API answers. They wait safely if Kafka is down.
 - **Activities are not counted twice.** Every event has an `event_id`, and scoring skips any it has already recorded. Clients can send their own ID to make retries safe.
@@ -69,6 +70,8 @@ Workouts finished offline go to `POST /api/v1/activities/sync`, up to 50 at a ti
 
 To use it from a phone, see the [Android app](mobile/README.md).
 
+To turn on push notifications, see [Set up alerts](mobile/README.md#set-up-alerts).
+
 Defaults work without configuration. To change ports or passwords, copy `.env.example` to `.env`. `docker compose down` stops everything and keeps the data.
 
 The default `JWT_SECRET` is public, so anyone could sign in as anyone. Set your own before other people can reach the services.
@@ -117,11 +120,11 @@ The limit on this machine is about 490–500 per second, at the edge of the road
 
 ## Project Status
 
-Weeks 1–6 of the [8-week roadmap](plans/README.md), login, offline sync, the [Android app](mobile/README.md), territories and challenges are built. The [plan for the remaining work](plans/remaining_work_plan.md) lists what comes next. **This is not ready for production use:**
+Weeks 1–6 of the [8-week roadmap](plans/README.md), login, offline sync, the [Android app](mobile/README.md), territories, challenges and push notifications are built. The [plan for the remaining work](plans/remaining_work_plan.md) lists what comes next. **This is not ready for production use:**
 
 - Sign-in attempts are not limited, and there is no email confirmation or password reset.
 - Distances are calculated from GPS routes when one is sent, but a client can still invent a believable workout.
-- The Android app has not been tried on a phone yet, and there is no installable build. Push notifications are planned.
+- The Android app has not been tried on a phone yet, and there is no installable build. Push notifications have been tested only against a stand-in for Firebase.
 
 ## Documentation
 

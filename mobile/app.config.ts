@@ -1,8 +1,14 @@
+import { existsSync } from 'node:fs';
+
 import type { ExpoConfig } from 'expo/config';
 
 // The emulator reaches the computer it runs on at 10.0.2.2.
 const apiUrl = process.env.EXPO_PUBLIC_API_URL ?? 'http://10.0.2.2:8000';
 const scoringUrl = process.env.EXPO_PUBLIC_SCORING_URL ?? 'http://10.0.2.2:8080';
+
+// From the Firebase console. Without it the app works, but gets no push notifications.
+const googleServicesFile = process.env.GOOGLE_SERVICES_JSON ?? './google-services.json';
+const pushEnabled = existsSync(googleServicesFile);
 
 const config: ExpoConfig = {
   name: 'FitPulse',
@@ -13,6 +19,7 @@ const config: ExpoConfig = {
   userInterfaceStyle: 'light',
   android: {
     package: 'com.vaibhavrank.fitpulse',
+    ...(pushEnabled && { googleServicesFile }),
     adaptiveIcon: {
       backgroundColor: '#E6F4FE',
       foregroundImage: './assets/android-icon-foreground.png',
@@ -20,12 +27,16 @@ const config: ExpoConfig = {
       monochromeImage: './assets/android-icon-monochrome.png',
     },
   },
-  extra: { apiUrl, scoringUrl },
+  extra: { apiUrl, scoringUrl, pushEnabled },
   plugins: [
     // Recording runs as a foreground service with a visible notification, so the app
     // does not need permission to read the location at any time.
     ['expo-location', { isAndroidForegroundServiceEnabled: true }],
     'expo-sqlite',
+    [
+      'expo-notifications',
+      { icon: './assets/android-icon-monochrome.png', color: '#0F766E', defaultChannel: 'alerts' },
+    ],
     // Refresh tokens are encrypted with a key that a backup cannot carry.
     ['expo-secure-store', { configureAndroidBackup: true }],
     [

@@ -362,3 +362,36 @@ class ChallengeAcceptedResponse(BaseModel):
 
     status: Literal["accepted"] = "accepted"
     challenge_id: uuid.UUID
+
+
+DeviceTokenString = Annotated[
+    str, StringConstraints(min_length=1, max_length=1000, pattern=r"^[\x21-\x7e]+$")
+]
+
+
+class DeviceRequest(BaseModel):
+    """Firebase registration token of a phone."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    token: DeviceTokenString
+
+
+class MemberSquad(BaseModel):
+    """Squad that a member belongs to."""
+
+    squad_id: uuid.UUID
+    name: str
+
+
+class MemberUpdatedEvent(BaseModel):
+    """MemberUpdatedEvent v1.0.0 matching the JSON Schema contract."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    event_id: uuid.UUID = Field(default_factory=uuid.uuid4)
+    schema_version: Literal["1.0.0"] = "1.0.0"
+    occurred_at: AwareDatetime
+    user_id: uuid.UUID
+    squads: list[MemberSquad]
+    device_tokens: list[str]
