@@ -4,7 +4,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.github.dockerjava.api.DockerClient;
 import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -20,6 +22,8 @@ import org.apache.kafka.common.TopicPartition;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
@@ -37,6 +41,7 @@ import org.springframework.kafka.core.ConsumerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.util.TestSocketUtils;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -48,7 +53,14 @@ import org.testcontainers.utility.MountableFile;
 @ExtendWith(OutputCaptureExtension.class)
 @SpringBootTest(
         webEnvironment = WebEnvironment.RANDOM_PORT,
-        properties = {"fitquest.kafka.retry.initial-interval-ms=500", "fitquest.admin.api-key=it"})
+        properties = {
+            "fitquest.kafka.retry.initial-interval-ms=500",
+            "fitquest.kafka.retry.outage-max-interval-ms=500",
+            "fitquest.admin.api-key=it",
+            // Fail fast so that an outage quickly outlasts the ordinary retry limit.
+            "spring.datasource.hikari.connection-timeout=1000",
+            "spring.datasource.hikari.data-source-properties.socketTimeout=5"
+        })
 class ScoringPipelineIT {
 
     private static final String TOPIC = "fitquest.activities";
@@ -62,6 +74,11 @@ class ScoringPipelineIT {
                     .withCopyFileToContainer(
                             MountableFile.forHostPath("../../infra/postgres/init"),
                             "/docker-entrypoint-initdb.d/");
+
+    static {
+        // Docker assigns a new random port on every start, so pin one to survive a restart.
+        POSTGRES.setPortBindings(List.of(TestSocketUtils.findAvailableTcpPort() + ":5432"));
+    }
 
     @Container static final KafkaContainer KAFKA = new KafkaContainer("apache/kafka:3.7.1");
 
@@ -172,6 +189,109 @@ class ScoringPipelineIT {
         assertThat(replay("it", event)).isEqualTo(HttpStatus.ACCEPTED);
         awaitProcessed(eventId);
         assertThat(leaderboard().get("total_xp").asLong()).isEqualTo(30);
+    }
+
+    @Test
+    void outagePausesScoringAndRecoveryScoresEveryEventOnce(CapturedOutput output)
+            throws Exception {
+        List<String> eventIds = new ArrayList<>();
+
+        stopPostgres();
+        try {
+            for (int i = 0; i < 5; i++) {
+                String eventId = UUID.randomUUID().toString();
+                eventIds.add(eventId);
+                send(eventId, event(eventId, 10, "2026-12-20T10:00:00Z", "1.0.0"));
+            }
+            send("bad-json", "{not json");
+            awaitAttemptBeyondRetryLimit(output, eventIds.get(0));
+            assertThat(dltRecordsForSquad()).isEmpty();
+        } finally {
+            startPostgres();
+        }
+        eventIds.forEach(this::awaitProcessed);
+
+        JsonNode board = leaderboard();
+        assertThat(board.get("total_xp").asLong()).isEqualTo(50);
+        assertThat(board.get("total_activities").asInt()).isEqualTo(5);
+        // The poison message queued behind the valid events is still dead-lettered.
+        await().atMost(TIMEOUT).until(() -> !dltRecordsForSquad().isEmpty());
+        assertThat(dltRecordsForSquad())
+                .extracting(ConsumerRecord::value)
+                .containsExactly("{not json");
+    }
+
+    @ParameterizedTest(name = "frozen={0}")
+    @ValueSource(booleans = {false, true})
+    void outageDuringScoringTransactionScoresTheEventOnce(boolean frozen, CapturedOutput output)
+            throws Exception {
+        String first = UUID.randomUUID().toString();
+        send(first, event(first, 10, "2026-12-20T10:00:00Z", "1.0.0"));
+        awaitProcessed(first);
+
+        String eventId = UUID.randomUUID().toString();
+        try (Connection lock = POSTGRES.createConnection("")) {
+            // Hold the squad's row so that the scoring transaction is open when the outage starts.
+            lock.setAutoCommit(false);
+            lock.createStatement()
+                    .execute(
+                            "SELECT 1 FROM scoring.squad_leaderboards WHERE squad_id = '"
+                                    + squadId
+                                    + "' FOR UPDATE");
+            send(eventId, event(eventId, 20, "2026-12-20T11:00:00Z", "1.0.0"));
+            await().atMost(TIMEOUT)
+                    .until(() ->
+                            jdbc.queryForObject(
+                                            "SELECT count(*) FROM pg_stat_activity"
+                                                    + " WHERE wait_event_type = 'Lock'",
+                                            Integer.class)
+                                    == 1);
+            if (frozen) {
+                docker().pauseContainerCmd(POSTGRES.getContainerId()).exec();
+            } else {
+                stopPostgres();
+            }
+            awaitAttemptBeyondRetryLimit(output, eventId);
+            assertThat(dltRecordsForSquad()).isEmpty();
+        } finally {
+            if (frozen) {
+                docker().unpauseContainerCmd(POSTGRES.getContainerId()).exec();
+            } else {
+                startPostgres();
+            }
+        }
+        awaitProcessed(eventId);
+
+        JsonNode board = leaderboard();
+        assertThat(board.get("total_xp").asLong()).isEqualTo(30);
+        assertThat(board.get("total_activities").asInt()).isEqualTo(2);
+        assertThat(dltRecordsForSquad()).isEmpty();
+    }
+
+    private static DockerClient docker() {
+        return POSTGRES.getDockerClient();
+    }
+
+    private void stopPostgres() {
+        docker().stopContainerCmd(POSTGRES.getContainerId()).exec();
+    }
+
+    private void startPostgres() {
+        docker().startContainerCmd(POSTGRES.getContainerId()).exec();
+        await().atMost(TIMEOUT)
+                .ignoreExceptions()
+                .until(() -> jdbc.queryForList("SELECT 1") != null);
+    }
+
+    /** Ordinary failures are dead-lettered on attempt 4, so attempt 6 proves scoring is waiting. */
+    private void awaitAttemptBeyondRetryLimit(CapturedOutput output, String eventId) {
+        await().atMost(Duration.ofSeconds(60))
+                .until(() ->
+                        output.getOut()
+                                .lines()
+                                .anyMatch(line ->
+                                        line.contains("event_id=" + eventId)
+                                                && line.contains(" attempt=6 ")));
     }
 
     private String event(String eventId, int xp, String occurredAt, String schemaVersion) {
