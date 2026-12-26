@@ -36,7 +36,7 @@ Every Kafka message emitted onto the bus must include:
 
 ## 4. API Surface Overview
 ### FastAPI (`ingestion-service` - Port `8000`)
-- `POST /api/v1/activities/complete` — Real-time single activity completion.
+- `POST /api/v1/activities/complete` — Real-time single activity completion. Accepts an optional client-generated `event_id` (UUIDv4) as an idempotency key.
 - `POST /api/v1/activities/sync` — Offline mobile batched GPS route sync.
 - `POST /api/v1/devices/register` — Register Android FCM device token.
 - `GET /health` — Service & Kafka producer liveness probe.

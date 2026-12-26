@@ -4,7 +4,7 @@ import uuid
 
 from confluent_kafka import KafkaException
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import event, select
 from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import Settings
@@ -123,6 +123,36 @@ def test_complete_activity_propagates_incoming_trace_headers(
     assert response.headers["X-Correlation-Id"] == "corr-upstream-002"
 
 
+def test_complete_activity_returns_500_when_commit_fails(
+    sqlite_session_factory: sessionmaker[Session],
+    fake_kafka_producer: InMemoryKafkaProducer,
+) -> None:
+    """A failed commit must never be acknowledged to the client as accepted."""
+
+    def _fail_commit(_session: Session) -> None:
+        raise RuntimeError("simulated commit failure")
+
+    payload = {
+        "user_id": str(uuid.uuid4()),
+        "squad_id": str(uuid.uuid4()),
+        "activity_type": "RUN",
+        "distance_meters": 1000.0,
+        "duration_seconds": 300,
+        "xp_earned": 100,
+        "occurred_at": "2026-12-15T00:00:00Z",
+    }
+    event.listen(sqlite_session_factory, "before_commit", _fail_commit)
+
+    app = _build_test_client(sqlite_session_factory, fake_kafka_producer).app
+    with TestClient(app, raise_server_exceptions=False) as client:
+        response = client.post("/api/v1/activities/complete", json=payload)
+
+    assert response.status_code == 500
+    with sqlite_session_factory() as session:
+        assert session.scalar(select(RawActivity)) is None
+        assert session.scalar(select(OutboxEvent)) is None
+
+
 def test_complete_activity_rejects_invalid_pydantic_payloads(
     sqlite_session_factory: sessionmaker[Session],
     fake_kafka_producer: InMemoryKafkaProducer,
@@ -196,3 +226,77 @@ def test_health_endpoint_reports_ok_and_degraded(
                 "outbox_worker": "running",
             },
         }
+
+
+def _activity_payload(**overrides: object) -> dict[str, object]:
+    return {
+        "event_id": str(uuid.uuid4()),
+        "user_id": str(uuid.uuid4()),
+        "squad_id": str(uuid.uuid4()),
+        "activity_type": "RUN",
+        "distance_meters": 5240.5,
+        "duration_seconds": 1680,
+        "xp_earned": 524,
+        "occurred_at": "2026-12-15T00:00:00.123456Z",
+        **overrides,
+    }
+
+
+def test_complete_activity_retry_with_same_event_id_is_idempotent(
+    sqlite_session_factory: sessionmaker[Session],
+    fake_kafka_producer: InMemoryKafkaProducer,
+) -> None:
+    payload = _activity_payload()
+
+    with _build_test_client(sqlite_session_factory, fake_kafka_producer) as client:
+        first = client.post("/api/v1/activities/complete", json=payload)
+        retry = client.post(
+            "/api/v1/activities/complete",
+            # Same instant expressed in another offset is still the same activity.
+            json={**payload, "occurred_at": "2026-12-15T05:30:00.123456+05:30"},
+        )
+
+    assert first.status_code == retry.status_code == 202
+    assert first.json()["event_id"] == payload["event_id"]
+    assert retry.json() == first.json()
+    assert retry.headers["X-Trace-Id"] == first.json()["trace_id"]
+    with sqlite_session_factory() as session:
+        assert len(session.scalars(select(RawActivity)).all()) == 1
+        outbox = session.scalars(select(OutboxEvent)).all()
+        assert len(outbox) == 1
+        assert outbox[0].payload["event_id"] == payload["event_id"]
+        assert outbox[0].headers["event_id"] == payload["event_id"]
+
+
+def test_complete_activity_rejects_event_id_reused_for_different_activity(
+    sqlite_session_factory: sessionmaker[Session],
+    fake_kafka_producer: InMemoryKafkaProducer,
+) -> None:
+    payload = _activity_payload()
+
+    with _build_test_client(sqlite_session_factory, fake_kafka_producer) as client:
+        first = client.post("/api/v1/activities/complete", json=payload)
+        conflict = client.post(
+            "/api/v1/activities/complete", json={**payload, "xp_earned": 9999}
+        )
+
+    assert first.status_code == 202
+    assert conflict.status_code == 409
+    with sqlite_session_factory() as session:
+        assert session.scalars(select(RawActivity)).one().xp_earned == 524
+        assert len(session.scalars(select(OutboxEvent)).all()) == 1
+
+
+def test_complete_activity_without_event_id_creates_distinct_activities(
+    sqlite_session_factory: sessionmaker[Session],
+    fake_kafka_producer: InMemoryKafkaProducer,
+) -> None:
+    payload = _activity_payload()
+    del payload["event_id"]
+
+    with _build_test_client(sqlite_session_factory, fake_kafka_producer) as client:
+        first = client.post("/api/v1/activities/complete", json=payload)
+        second = client.post("/api/v1/activities/complete", json=payload)
+
+    assert first.status_code == second.status_code == 202
+    assert first.json()["event_id"] != second.json()["event_id"]
