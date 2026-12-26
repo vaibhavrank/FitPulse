@@ -1,0 +1,4 @@
+# Local runs stay local; week-6.json holds the runs behind docs/benchmarks.md.
+*
+!.gitignore
+!week-6.json
