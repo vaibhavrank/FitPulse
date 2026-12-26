@@ -49,7 +49,8 @@ class ActivityScoringServiceTest {
 
     @Test
     void skipsDuplicateEventWithoutMutatingRepositories() {
-        ActivityCompletedEvent event = sampleEvent(OffsetDateTime.of(2026, 12, 10, 12, 0, 0, 0, ZoneOffset.UTC));
+        ActivityCompletedEvent event =
+                sampleEvent(OffsetDateTime.of(2026, 12, 10, 12, 0, 0, 0, ZoneOffset.UTC));
         when(processedEventRepository.existsById(event.eventId())).thenReturn(true);
 
         boolean processed = service.processActivityCompleted(event);
@@ -115,7 +116,8 @@ class ActivityScoringServiceTest {
     void lateOutOfOrderEventCreditsMetricsWithoutRegressingStreakOrLastActiveAt() {
         UUID squadId = UUID.randomUUID();
         UUID userId = UUID.randomUUID();
-        OffsetDateTime newerTimestamp = OffsetDateTime.of(2026, 12, 12, 18, 0, 0, 0, ZoneOffset.UTC);
+        OffsetDateTime newerTimestamp =
+                OffsetDateTime.of(2026, 12, 12, 18, 0, 0, 0, ZoneOffset.UTC);
         OffsetDateTime olderTimestamp = OffsetDateTime.of(2026, 12, 10, 8, 0, 0, 0, ZoneOffset.UTC);
 
         SquadLeaderboard existingLeaderboard = new SquadLeaderboard(squadId);

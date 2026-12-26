@@ -71,8 +71,7 @@ public class KafkaConsumerConfig {
             @Value("${fitquest.kafka.retry.initial-interval-ms:1000}") long initialIntervalMs,
             @Value("${fitquest.kafka.retry.multiplier:2.0}") double multiplier,
             @Value("${fitquest.kafka.retry.max-retries:3}") int maxRetries) {
-        ExponentialBackOffWithMaxRetries backOff =
-                new ExponentialBackOffWithMaxRetries(maxRetries);
+        ExponentialBackOffWithMaxRetries backOff = new ExponentialBackOffWithMaxRetries(maxRetries);
         backOff.setInitialInterval(initialIntervalMs);
         backOff.setMultiplier(multiplier);
 

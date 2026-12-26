@@ -13,7 +13,8 @@ public interface SquadMemberStatsRepository
         extends JpaRepository<SquadMemberStats, SquadMemberStatsId> {
 
     /** Return all member stats for a squad ranked by XP descending, then earliest activity. */
-    @Query("""
+    @Query(
+            """
             SELECT m FROM SquadMemberStats m
             WHERE m.id.squadId = :squadId
             ORDER BY m.totalXp DESC, m.lastActiveAt ASC

@@ -69,6 +69,8 @@ class LeaderboardControllerTest {
         mockMvc.perform(get("/api/v1/leaderboards/{squadId}", squadId))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.error").value("not_found"))
-                .andExpect(jsonPath("$.message").value("No leaderboard stats found for squad_id=" + squadId));
+                .andExpect(
+                        jsonPath("$.message")
+                                .value("No leaderboard stats found for squad_id=" + squadId));
     }
 }

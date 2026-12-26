@@ -21,8 +21,7 @@ import java.util.UUID;
         })
 public class SquadMemberStats {
 
-    @EmbeddedId
-    private SquadMemberStatsId id;
+    @EmbeddedId private SquadMemberStatsId id;
 
     @Column(name = "total_xp", nullable = false)
     private long totalXp;

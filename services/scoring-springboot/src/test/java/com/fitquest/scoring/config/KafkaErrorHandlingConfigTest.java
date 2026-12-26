@@ -67,7 +67,8 @@ class KafkaErrorHandlingConfigTest {
                 config.deadLetterPublishingRecoverer(kafkaTemplate, "fitquest.activities.DLT");
 
         ConsumerRecord<String, String> record =
-                new ConsumerRecord<>("fitquest.activities", sourcePartition, 42L, "squad-1", "{bad");
+                new ConsumerRecord<>(
+                        "fitquest.activities", sourcePartition, 42L, "squad-1", "{bad");
         record.headers().add("trace_id", "trace-123".getBytes(StandardCharsets.UTF_8));
         record.headers().add("event_id", "evt-456".getBytes(StandardCharsets.UTF_8));
 
@@ -82,9 +83,15 @@ class KafkaErrorHandlingConfigTest {
         assertThat(sent.partition()).isZero();
         assertThat(sent.key()).isEqualTo("squad-1");
         assertThat(sent.value()).isEqualTo("{bad");
-        assertThat(new String(sent.headers().lastHeader("trace_id").value(), StandardCharsets.UTF_8))
+        assertThat(
+                        new String(
+                                sent.headers().lastHeader("trace_id").value(),
+                                StandardCharsets.UTF_8))
                 .isEqualTo("trace-123");
-        assertThat(new String(sent.headers().lastHeader("event_id").value(), StandardCharsets.UTF_8))
+        assertThat(
+                        new String(
+                                sent.headers().lastHeader("event_id").value(),
+                                StandardCharsets.UTF_8))
                 .isEqualTo("evt-456");
     }
 

@@ -50,7 +50,8 @@ class EntitySchemaAlignmentTest {
         OffsetDateTime occurredAt = OffsetDateTime.of(2026, 12, 10, 12, 30, 0, 0, ZoneOffset.UTC);
 
         ProcessedEvent event =
-                new ProcessedEvent(eventId, "activity.completed", "1.0.0", squadId, occurredAt, null);
+                new ProcessedEvent(
+                        eventId, "activity.completed", "1.0.0", squadId, occurredAt, null);
         SquadLeaderboard leaderboard = new SquadLeaderboard(squadId);
         SquadMemberStats memberStats = new SquadMemberStats(squadId, userId);
 
@@ -72,7 +73,8 @@ class EntitySchemaAlignmentTest {
     @Test
     void rankedMembersQueryOrdersByTotalXpDescThenLastActiveAtAsc() throws Exception {
         Method method =
-                SquadMemberStatsRepository.class.getMethod("findRankedMembersBySquadId", UUID.class);
+                SquadMemberStatsRepository.class.getMethod(
+                        "findRankedMembersBySquadId", UUID.class);
         Query query = method.getAnnotation(Query.class);
 
         assertThat(query).isNotNull();

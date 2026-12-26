@@ -23,8 +23,7 @@ public class JacksonConfig {
     /** Dedicated ObjectMapper for deserializing snake_case Kafka payloads from FastAPI. */
     @Bean(name = "kafkaObjectMapper")
     public ObjectMapper kafkaObjectMapper() {
-        return createBaseMapper()
-                .setPropertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE);
+        return createBaseMapper().setPropertyNamingStrategy(PropertyNamingStrategies.SNAKE_CASE);
     }
 
     private ObjectMapper createBaseMapper() {
