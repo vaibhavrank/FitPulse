@@ -1,6 +1,7 @@
 """Ingestion endpoints for completed physical activities."""
 
 import uuid
+from datetime import timedelta
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Header, HTTPException, Response, status
@@ -21,7 +22,9 @@ from app.schemas import (
     ActivitySyncResult,
     RoutePoint,
     SyncedActivity,
+    TerritoryClaimedEvent,
 )
+from app.territories import cell_boundary, claimed_cells
 from app.xp import calculate_xp
 
 router = APIRouter(prefix="/api/v1/activities", tags=["activities"])
@@ -144,6 +147,8 @@ def sync_activities(
                 trace_id=str(uuid.uuid4()),
                 correlation_id=correlation_id,
                 route=route,
+                claims=_claims(event, route) if route else [],
+                territories_topic=settings.kafka_territories_topic,
             )
         except ActivityConflictError:
             results[index] = _rejected(
@@ -159,6 +164,27 @@ def sync_activities(
             xp_earned=activity.xp_earned,
         )
     return ActivitySyncResponse(results=[result for result in results if result])
+
+
+def _claims(
+    event: ActivityCompletedEvent, route: list[RoutePoint]
+) -> list[TerritoryClaimedEvent]:
+    """Announce each map area that the route enclosed, dated when its loop closed."""
+    started_at = event.occurred_at - timedelta(seconds=event.duration_seconds)
+    cells = claimed_cells(route, MAX_AVERAGE_SPEED[event.activity_type])
+    return [
+        TerritoryClaimedEvent(
+            # Points may run past the reported duration; claims must not.
+            occurred_at=min(
+                started_at + timedelta(seconds=seconds), event.occurred_at
+            ),
+            user_id=event.user_id,
+            squad_id=event.squad_id,
+            territory_id=f"H3_{cell}",
+            polygon_coordinates=cell_boundary(cell),
+        )
+        for cell, seconds in cells.items()
+    ]
 
 
 def _measure(workout: SyncedActivity) -> ActivityCompleteRequest:

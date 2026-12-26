@@ -7,6 +7,7 @@ import com.fitquest.scoring.entity.SquadLeaderboard;
 import com.fitquest.scoring.entity.SquadMemberStats;
 import com.fitquest.scoring.repository.SquadLeaderboardRepository;
 import com.fitquest.scoring.repository.SquadMemberStatsRepository;
+import com.fitquest.scoring.repository.TerritoryRepository;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -20,12 +21,15 @@ public class LeaderboardQueryService {
 
     private final SquadLeaderboardRepository squadLeaderboardRepository;
     private final SquadMemberStatsRepository squadMemberStatsRepository;
+    private final TerritoryRepository territoryRepository;
 
     public LeaderboardQueryService(
             SquadLeaderboardRepository squadLeaderboardRepository,
-            SquadMemberStatsRepository squadMemberStatsRepository) {
+            SquadMemberStatsRepository squadMemberStatsRepository,
+            TerritoryRepository territoryRepository) {
         this.squadLeaderboardRepository = squadLeaderboardRepository;
         this.squadMemberStatsRepository = squadMemberStatsRepository;
+        this.territoryRepository = territoryRepository;
     }
 
     /** Return squad totals alongside rank-ordered member stats (1..N). */
@@ -52,7 +56,7 @@ public class LeaderboardQueryService {
                 leaderboard.getTotalXp(),
                 leaderboard.getTotalDistanceMeters(),
                 leaderboard.getTotalActivities(),
-                leaderboard.getTerritoriesControlled(),
+                territoryRepository.countBySquadId(squadId),
                 leaderboard.getCurrentStreakDays(),
                 leaderboard.getLastActivityDate(),
                 members,
@@ -69,7 +73,7 @@ public class LeaderboardQueryService {
                 leaderboard.getTotalXp(),
                 leaderboard.getTotalDistanceMeters(),
                 leaderboard.getTotalActivities(),
-                leaderboard.getTerritoriesControlled(),
+                territoryRepository.countBySquadId(squadId),
                 leaderboard.getCurrentStreakDays(),
                 leaderboard.getLastActivityDate(),
                 activeMemberCount,

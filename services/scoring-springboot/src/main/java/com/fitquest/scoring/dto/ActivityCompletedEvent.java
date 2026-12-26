@@ -31,7 +31,8 @@ public record ActivityCompletedEvent(
                 Integer durationSeconds,
         @NotNull(message = "xp_earned is required")
                 @PositiveOrZero(message = "xp_earned must be >= 0")
-                Integer xpEarned) {
+                Integer xpEarned)
+        implements DomainEvent {
 
     public static final String EVENT_TYPE = "activity.completed";
 

@@ -48,6 +48,8 @@ fitquest:
     topics:
       activities: ${KAFKA_ACTIVITIES_TOPIC:fitquest.activities}
       activities-dlt: ${KAFKA_ACTIVITIES_DLT_TOPIC:fitquest.activities.DLT}
+      territories: ${KAFKA_TERRITORIES_TOPIC:fitquest.territories}
+      territories-dlt: ${KAFKA_TERRITORIES_DLT_TOPIC:fitquest.territories.DLT}
     retry:
       initial-interval-ms: ${KAFKA_RETRY_INITIAL_INTERVAL_MS:1000}
       multiplier: ${KAFKA_RETRY_MULTIPLIER:2.0}

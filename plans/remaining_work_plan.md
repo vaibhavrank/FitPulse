@@ -8,8 +8,8 @@ Weeks 1–6 of the [roadmap](./README.md) are built. This plan orders what is le
 | 2. Speed | Outbox worker sends events in batches; several API processes | — | [Built](../docs/benchmarks.md) |
 | 3. Offline sync | `POST /api/v1/activities/sync` and stored GPS routes | 1 | [Built](./step-3-offline-sync/implementation_plan.md) |
 | 4. Android app | Sign-in, GPS tracking, offline queue | 1, 3 | [Built](./step-4-android-app/implementation_plan.md), not yet tried on a phone |
-| 5. Territories | Areas claimed from GPS routes | 3 | Next |
-| 6. Challenges | Squad goals with targets and completion | 1 | Planned |
+| 5. Territories | Areas claimed from GPS routes | 3 | [Built](./step-5-territories/implementation_plan.md) |
+| 6. Challenges | Squad goals with targets and completion | 1 | Next |
 | 7. Push notifications | Alerts for challenges, territories and streaks | 4, 5, 6 | Planned |
 | 8. Release | Installable Android app and final documentation | 4–7 | Planned |
 

@@ -38,7 +38,7 @@ On an emulator, play a route under *Extended controls > Location*.
 | `src/sync/` | The queue: sends waiting workouts and removes them only after the server has answered |
 | `src/api/` | API client, with token renewal |
 | `src/store/` | Redux state for sign-in and sync |
-| `src/map/` | Route on an OpenStreetMap map. The route is drawn offline too; the map images need a connection. |
+| `src/map/` | Routes and territories on an OpenStreetMap map. A route is drawn offline too; the map images need a connection. |
 
 ## Test it
 

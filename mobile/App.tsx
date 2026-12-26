@@ -7,6 +7,7 @@ import { Provider } from 'react-redux';
 
 import { styles as ui } from './src/components/ui';
 import { HistoryScreen } from './src/screens/HistoryScreen';
+import { MapScreen } from './src/screens/MapScreen';
 import { RecordScreen } from './src/screens/RecordScreen';
 import { SignInScreen } from './src/screens/SignInScreen';
 import { SquadScreen } from './src/screens/SquadScreen';
@@ -18,7 +19,7 @@ import type { User } from './src/types';
 import { useSquads } from './src/useSquads';
 
 const RETRY_INTERVAL_MS = 60_000;
-const TABS = ['Record', 'Squad', 'History'] as const;
+const TABS = ['Record', 'Map', 'Squad', 'History'] as const;
 type Tab = (typeof TABS)[number];
 
 export default function App() {
@@ -57,6 +58,7 @@ function Home({ user }: { user: User }) {
             onNeedsSquad={() => setTab('Squad')}
           />
         )}
+        {tab === 'Map' && <MapScreen squad={squads.selected} />}
         {tab === 'Squad' && <SquadScreen userId={user.id} squads={squads} />}
         {tab === 'History' && <HistoryScreen user={user} />}
       </View>

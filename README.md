@@ -13,6 +13,7 @@ flowchart LR
     pg2 -->|leaderboards| client
 ```
 
+- **Squads compete for the map.** Going around an area on a GPS workout claims it, until another squad goes around it later.
 - **People submit only as themselves.** Activities need a sign-in and membership of the squad, and the server calculates XP.
 - **Accepted activities are not lost.** The activity and its event are saved together before the API answers. They wait safely if Kafka is down.
 - **Activities are not counted twice.** Every event has an `event_id`, and scoring skips any it has already recorded. Clients can send their own ID to make retries safe.
@@ -115,11 +116,10 @@ The limit on this machine is about 490–500 per second, at the edge of the road
 
 ## Project Status
 
-Weeks 1–6 of the [8-week roadmap](plans/README.md), login, offline sync and the [Android app](mobile/README.md) are built. The [plan for the remaining work](plans/remaining_work_plan.md) lists what comes next. **This is not ready for production use:**
+Weeks 1–6 of the [8-week roadmap](plans/README.md), login, offline sync, the [Android app](mobile/README.md) and territories are built. The [plan for the remaining work](plans/remaining_work_plan.md) lists what comes next. **This is not ready for production use:**
 
 - Sign-in attempts are not limited, and there is no email confirmation or password reset.
 - Distances are calculated from GPS routes when one is sent, but a client can still invent a believable workout.
-- Territories exist only as an event contract and Kafka topics.
 - The Android app has not been tried on a phone yet, and there is no installable build. Push notifications are planned.
 
 ## Documentation

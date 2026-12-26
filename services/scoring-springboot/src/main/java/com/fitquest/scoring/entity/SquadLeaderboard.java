@@ -29,9 +29,6 @@ public class SquadLeaderboard {
     @Column(name = "total_activities", nullable = false)
     private int totalActivities;
 
-    @Column(name = "territories_controlled", nullable = false)
-    private int territoriesControlled;
-
     @Column(name = "current_streak_days", nullable = false)
     private int currentStreakDays;
 
@@ -48,7 +45,6 @@ public class SquadLeaderboard {
         this.totalXp = 0L;
         this.totalDistanceMeters = 0.0;
         this.totalActivities = 0;
-        this.territoriesControlled = 0;
         this.currentStreakDays = 0;
         this.updatedAt = OffsetDateTime.now(ZoneOffset.UTC);
     }
@@ -85,14 +81,6 @@ public class SquadLeaderboard {
 
     public void setTotalActivities(int totalActivities) {
         this.totalActivities = totalActivities;
-    }
-
-    public int getTerritoriesControlled() {
-        return territoriesControlled;
-    }
-
-    public void setTerritoriesControlled(int territoriesControlled) {
-        this.territoriesControlled = territoriesControlled;
     }
 
     public int getCurrentStreakDays() {

@@ -72,7 +72,8 @@
 - **DLT Topic:** `fitquest.territories.DLT`
 - **Event Type Header:** `territory.claimed`
 - **Schema Version:** `1.0.0`
-- **Trigger:** Emitted when a user's GPS loop closes a valid geofenced zone/hex territory.
+- **Trigger:** Emitted once for each map area inside a loop of a synced GPS route. The areas are H3 hexagons at resolution 9.
+- **Control:** The claim with the latest `occurred_at` controls the area, in whatever order events arrive.
 
 #### JSON Payload Specification
 | Field | Type | Required | Description |
@@ -82,8 +83,8 @@
 | `occurred_at` | `string (ISO-8601)` | Yes | UTC timestamp when the territory loop was completed. |
 | `user_id` | `string (UUIDv4)` | Yes | ID of the user who captured the territory. |
 | `squad_id` | `string (UUIDv4)` | Yes | Partition key. Squad claiming ownership of the territory. |
-| `territory_id` | `string` | Yes | Unique grid/H3 hex or zone identifier (e.g., `H3_8928308280fffff`). |
-| `polygon_coordinates` | `array<[lon, lat]>` | Yes | Closed GeoJSON-style coordinate ring (`minItems: 4`, `[longitude, latitude]`). |
+| `territory_id` | `string` | Yes | `H3_` and the H3 cell (e.g., `H3_8928308280fffff`). |
+| `polygon_coordinates` | `array<[lon, lat]>` | Yes | Outline of the area: closed GeoJSON-style coordinate ring (`minItems: 4`, `[longitude, latitude]`). |
 
 #### Example Payload
 ```json

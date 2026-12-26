@@ -27,13 +27,13 @@ flowchart TB
     end
 
     subgraph kafka["Apache Kafka 3.7 (KRaft)"]
-        topic[["fitquest.activities<br/>3 partitions, key = squad_id"]]
+        topic[["fitquest.activities<br/>fitquest.territories<br/>3 partitions, key = squad_id"]]
         dlt[["fitquest.activities.DLT<br/>1 partition"]]
     end
 
     subgraph scoring["scoring-service (Java 21, Spring Boot) :8080"]
         consumer["Kafka consumer"]
-        read["GET leaderboards, challenges"]
+        read["GET leaderboards, territories, challenges"]
         admin["Admin DLT inspect and replay"]
     end
 
@@ -81,7 +81,7 @@ The outbox worker sends up to 100 events at a time, waits for Kafka to confirm a
 | Schema | Written and read by | Tables |
 | :--- | :--- | :--- |
 | `ingestion` | `ingestion-service` only | `users`, `auth_sessions`, `squads`, `squad_members`, `raw_activities`, `activity_routes`, `outbox_events` |
-| `scoring` | `scoring-service` only | `processed_events`, `squad_leaderboards`, `squad_member_stats` |
+| `scoring` | `scoring-service` only | `processed_events`, `squad_leaderboards`, `squad_member_stats`, `territories` |
 
 The services share one PostgreSQL instance but never read each other's schema. Kafka is the only link between them. The shared instance is still a shared point of failure.
 

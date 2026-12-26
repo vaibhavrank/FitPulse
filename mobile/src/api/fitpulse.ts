@@ -22,8 +22,24 @@ export interface SyncResult {
 export interface Leaderboard {
   total_xp: number;
   total_activities: number;
+  territories_controlled: number;
   current_streak_days: number;
   members: { rank: number; user_id: string; total_xp: number; activities_count: number }[];
+}
+
+/** Part of the map, in degrees. */
+export interface MapBox {
+  west: number;
+  south: number;
+  east: number;
+  north: number;
+}
+
+export interface Territory {
+  territory_id: string;
+  squad_id: string;
+  /** Closed ring of longitude and latitude. */
+  boundary: [longitude: number, latitude: number][];
 }
 
 /** Every FitPulse endpoint that the app uses. */
@@ -81,6 +97,12 @@ export class FitPulseApi {
       if (error instanceof ApiError && error.status === 404) return null;
       throw error;
     }
+  }
+
+  territories({ west, south, east, north }: MapBox): Promise<Territory[]> {
+    return this.client.request<Territory[]>(
+      `${this.scoringUrl}/api/v1/territories?west=${west}&south=${south}&east=${east}&north=${north}`,
+    );
   }
 
   async sync(activities: SyncItem[]): Promise<SyncResult[]> {

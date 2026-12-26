@@ -37,7 +37,11 @@ class KafkaErrorHandlingConfigTest {
     void errorHandlerConfiguresExponentialBackOffOf1s2s4sAnd3Retries() {
         KafkaTemplate<String, String> kafkaTemplate = mock(KafkaTemplate.class);
         DeadLetterPublishingRecoverer recoverer =
-                config.deadLetterPublishingRecoverer(kafkaTemplate, "fitquest.activities.DLT");
+                config.deadLetterPublishingRecoverer(
+                        kafkaTemplate,
+                        "fitquest.activities.DLT",
+                        "fitquest.territories",
+                        "fitquest.territories.DLT");
         DefaultErrorHandler errorHandler =
                 config.commonErrorHandler(recoverer, 1000L, 2.0, 3, 10000L);
 
@@ -68,7 +72,11 @@ class KafkaErrorHandlingConfigTest {
                 .thenReturn(CompletableFuture.completedFuture(sendResult));
 
         DeadLetterPublishingRecoverer recoverer =
-                config.deadLetterPublishingRecoverer(kafkaTemplate, "fitquest.activities.DLT");
+                config.deadLetterPublishingRecoverer(
+                        kafkaTemplate,
+                        "fitquest.activities.DLT",
+                        "fitquest.territories",
+                        "fitquest.territories.DLT");
 
         ConsumerRecord<String, String> record =
                 new ConsumerRecord<>(
@@ -108,7 +116,11 @@ class KafkaErrorHandlingConfigTest {
                 .thenReturn(CompletableFuture.completedFuture(sendResult));
 
         DeadLetterPublishingRecoverer recoverer =
-                config.deadLetterPublishingRecoverer(kafkaTemplate, "fitquest.activities.DLT");
+                config.deadLetterPublishingRecoverer(
+                        kafkaTemplate,
+                        "fitquest.activities.DLT",
+                        "fitquest.territories",
+                        "fitquest.territories.DLT");
         DefaultErrorHandler errorHandler =
                 config.commonErrorHandler(recoverer, 1000L, 2.0, 3, 10000L);
 
@@ -139,7 +151,10 @@ class KafkaErrorHandlingConfigTest {
         DefaultErrorHandler errorHandler =
                 config.commonErrorHandler(
                         config.deadLetterPublishingRecoverer(
-                                kafkaTemplate, "fitquest.activities.DLT"),
+                                kafkaTemplate,
+                                "fitquest.activities.DLT",
+                                "fitquest.territories",
+                                "fitquest.territories.DLT"),
                         1L,
                         1.0,
                         3,

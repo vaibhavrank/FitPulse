@@ -1,6 +1,7 @@
 """Distance along a recorded GPS route."""
 
 from collections.abc import Sequence
+from itertools import pairwise
 from math import asin, cos, radians, sin, sqrt
 
 from app.schemas import RoutePoint
@@ -18,17 +19,22 @@ def _distance_between(a: RoutePoint, b: RoutePoint) -> float:
     return 2 * EARTH_RADIUS_METERS * asin(min(1.0, sqrt(h)))
 
 
+def reachable_points(
+    route: Sequence[RoutePoint], max_speed: float
+) -> list[RoutePoint]:
+    """Drop GPS jumps: points that need more than max_speed (m/s) to reach."""
+    points = [route[0]]
+    for point in route[1:]:
+        step = _distance_between(points[-1], point)
+        if step <= max_speed * (point[2] - points[-1][2]):
+            points.append(point)
+    return points
+
+
 def route_distance(route: Sequence[RoutePoint], max_speed: float) -> float:
     """Return a route's length in metres, to the nearest 10 cm.
 
-    Points that would need more than max_speed (m/s) to reach are GPS jumps and are
-    skipped, so one bad reading does not add kilometres.
+    GPS jumps are skipped, so one bad reading does not add kilometres.
     """
-    total = 0.0
-    previous = route[0]
-    for point in route[1:]:
-        step = _distance_between(previous, point)
-        if step <= max_speed * (point[2] - previous[2]):
-            total += step
-            previous = point
-    return round(total, 1)
+    points = reachable_points(route, max_speed)
+    return round(sum(_distance_between(a, b) for a, b in pairwise(points)), 1)

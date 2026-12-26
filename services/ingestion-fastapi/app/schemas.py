@@ -181,6 +181,20 @@ class ActivityCompletedEvent(BaseModel):
         )
 
 
+class TerritoryClaimedEvent(BaseModel):
+    """TerritoryClaimedEvent v1.0.0 matching the JSON Schema contract."""
+
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+    event_id: uuid.UUID = Field(default_factory=uuid.uuid4)
+    schema_version: Literal["1.0.0"] = "1.0.0"
+    occurred_at: AwareDatetime
+    user_id: uuid.UUID
+    squad_id: uuid.UUID
+    territory_id: str = Field(min_length=3, max_length=128)
+    polygon_coordinates: list[tuple[float, float]] = Field(min_length=4)
+
+
 class ActivityAcceptedResponse(BaseModel):
     """API response returned after persisting an activity and outbox event."""
 

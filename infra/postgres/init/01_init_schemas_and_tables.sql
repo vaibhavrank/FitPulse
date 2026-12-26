@@ -32,7 +32,6 @@ CREATE TABLE IF NOT EXISTS scoring.squad_leaderboards (
     total_xp BIGINT NOT NULL DEFAULT 0,
     total_distance_meters DOUBLE PRECISION NOT NULL DEFAULT 0.0,
     total_activities INTEGER NOT NULL DEFAULT 0,
-    territories_controlled INTEGER NOT NULL DEFAULT 0,
     current_streak_days INTEGER NOT NULL DEFAULT 0,
     last_activity_date DATE,
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
