@@ -15,7 +15,7 @@ from testcontainers.community.postgres import PostgresContainer
 from app.config import Settings
 from app.db import create_db_engine
 from app.main import create_app
-from app.models import OutboxEvent, OutboxStatus, RawActivity
+from app.models import ActivityRoute, OutboxEvent, OutboxStatus, RawActivity
 from app.outbox_worker import OutboxWorker
 from app.producer import KafkaProducerWrapper
 from tests.conftest import InMemoryKafkaProducer, create_squad, sign_up
@@ -89,6 +89,48 @@ def test_concurrent_retries_store_and_publish_activity_once(
         statuses = session.scalars(select(OutboxEvent.status)).all()
         assert statuses == [OutboxStatus.PUBLISHED.value] * len(event_ids)
     assert len(fake_kafka_producer.produced) == len(event_ids)
+
+
+def test_simultaneous_syncs_store_each_workout_once(
+    settings: Settings,
+    session_factory: sessionmaker[Session],
+    fake_kafka_producer: InMemoryKafkaProducer,
+) -> None:
+    producer = KafkaProducerWrapper(settings=settings, producer=fake_kafka_producer)
+    app = create_app(
+        settings=settings, producer=producer, session_factory=session_factory
+    )
+    with TestClient(app) as client, ThreadPoolExecutor(6) as pool:
+        client.headers.update(sign_up(client))
+        squad_id = create_squad(client, {})["id"]
+        workouts = [
+            {
+                "event_id": str(uuid.uuid4()),
+                "squad_id": squad_id,
+                "activity_type": "RUN",
+                "duration_seconds": 60,
+                "occurred_at": "2026-12-20T10:00:00Z",
+                "route": [[77.5946, 12.97, 0], [77.5946, 12.971, 60]],
+            }
+            for _ in range(5)
+        ]
+        batches = [workouts, workouts[::-1]] * 3
+        responses = pool.map(
+            lambda batch: client.post(
+                "/api/v1/activities/sync", json={"activities": batch}
+            ),
+            batches,
+        )
+        for response in responses:
+            assert response.status_code == 200
+            results = response.json()["results"]
+            assert [result["status"] for result in results] == ["accepted"] * 5
+
+    with session_factory() as session:
+        in_squad = RawActivity.squad_id == uuid.UUID(squad_id)
+        assert len(session.scalars(select(RawActivity).where(in_squad)).all()) == 5
+        routes = select(ActivityRoute).join(RawActivity).where(in_squad)
+        assert len(session.scalars(routes).all()) == 5
 
 
 def test_simultaneous_sign_ups_and_refreshes(

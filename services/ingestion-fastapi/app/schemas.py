@@ -3,6 +3,7 @@
 import uuid
 from datetime import UTC, datetime, timedelta
 from enum import StrEnum
+from itertools import pairwise
 from typing import Annotated, Literal
 
 from pydantic import (
@@ -13,6 +14,7 @@ from pydantic import (
     EmailStr,
     Field,
     SecretStr,
+    SkipValidation,
     StringConstraints,
     field_validator,
     model_validator,
@@ -68,6 +70,72 @@ class ActivityCompleteRequest(BaseModel):
         if self.distance_meters > limit:
             raise ValueError("distance_meters is too far for duration_seconds")
         return self
+
+
+# Longitude, latitude, seconds since the start. Same axis order as GeoJSON.
+RoutePoint = tuple[
+    Annotated[float, Field(ge=-180, le=180)],
+    Annotated[float, Field(ge=-90, le=90)],
+    Annotated[float, Field(ge=0, le=MAX_DURATION_SECONDS)],
+]
+
+
+class SyncedActivity(BaseModel):
+    """Workout finished offline, with either a GPS route or a distance."""
+
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+    # Required here: a phone cannot retry a batch safely without it.
+    event_id: UUID4
+    squad_id: uuid.UUID
+    activity_type: ActivityType
+    duration_seconds: int
+    occurred_at: AwareDatetime
+    distance_meters: float | None = None
+    route: list[RoutePoint] | None = Field(
+        default=None, min_length=2, max_length=20_000
+    )
+
+    @model_validator(mode="after")
+    def check_route(self) -> "SyncedActivity":
+        """Require one source of distance and points in the order recorded."""
+        if (self.route is None) == (self.distance_meters is None):
+            raise ValueError("send either route or distance_meters")
+        if self.route and any(b[2] < a[2] for a, b in pairwise(self.route)):
+            raise ValueError("route points must be in time order")
+        return self
+
+
+class ActivitySyncRequest(BaseModel):
+    """Batch of workouts; each is validated and stored on its own."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    # Not validated here, where one bad workout would fail the whole batch.
+    activities: list[Annotated[SyncedActivity, SkipValidation]] = Field(
+        min_length=1, max_length=50
+    )
+
+
+class ActivitySyncResult(BaseModel):
+    """Outcome of one workout, in the order sent.
+
+    The phone can delete accepted and rejected workouts: sending a rejected one again
+    gives the same answer, except not_a_member once the user has joined the squad.
+    """
+
+    event_id: uuid.UUID | None = Field(description="Null when it was unreadable.")
+    status: Literal["accepted", "rejected"]
+    distance_meters: float | None = None
+    xp_earned: int | None = None
+    reason: Literal["invalid", "not_a_member", "event_id_conflict"] | None = None
+    detail: str | None = None
+
+
+class ActivitySyncResponse(BaseModel):
+    """One result for each workout sent."""
+
+    results: list[ActivitySyncResult]
 
 
 class ActivityCompletedEvent(BaseModel):

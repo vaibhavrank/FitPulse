@@ -164,6 +164,21 @@ class RawActivity(Base):
     )
 
 
+class ActivityRoute(Base):
+    """GPS route of an activity: [longitude, latitude, seconds since the start]."""
+
+    __tablename__ = "activity_routes"
+    __table_args__ = {"schema": "ingestion"}
+
+    activity_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("ingestion.raw_activities.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    points: Mapped[list[list[float]]] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"), nullable=False
+    )
+
+
 class OutboxEvent(Base):
     """Transactional outbox row awaiting or confirming Kafka publication."""
 
