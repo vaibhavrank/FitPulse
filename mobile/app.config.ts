@@ -13,12 +13,14 @@ const pushEnabled = existsSync(googleServicesFile);
 const config: ExpoConfig = {
   name: 'FitPulse',
   slug: 'fitpulse',
-  version: '0.1.0',
+  version: '0.2.0',
   orientation: 'portrait',
   icon: './assets/icon.png',
   userInterfaceStyle: 'light',
   android: {
     package: 'com.vaibhavrank.fitpulse',
+    // Increase for every release. Phones refuse to go back to a lower number.
+    versionCode: 2,
     ...(pushEnabled && { googleServicesFile }),
     adaptiveIcon: {
       backgroundColor: '#E6F4FE',

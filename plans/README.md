@@ -20,3 +20,4 @@ Central directory for the 8-week roadmap, weekly implementation plans, and actio
 | **Step 5:** Territories | [implementation_plan.md](./step-5-territories/implementation_plan.md) | — | Implemented |
 | **Step 6:** Challenges | [implementation_plan.md](./step-6-challenges/implementation_plan.md) | — | Implemented |
 | **Step 7:** Push Notifications | [implementation_plan.md](./step-7-push-notifications/implementation_plan.md) | — | Implemented; needs a Firebase project to send real alerts |
+| **Step 8:** Release | [Install it](../mobile/README.md#install-it) | — | GitHub builds an installable APK; a private signing key is needed before sharing it |

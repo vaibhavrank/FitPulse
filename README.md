@@ -124,7 +124,7 @@ Weeks 1–6 of the [8-week roadmap](plans/README.md), login, offline sync, the [
 
 - Sign-in attempts are not limited, and there is no email confirmation or password reset.
 - Distances are calculated from GPS routes when one is sent, but a client can still invent a believable workout.
-- The Android app has not been tried on a phone yet, and there is no installable build. Push notifications have been tested only against a stand-in for Firebase.
+- The Android app has not been tried on a phone yet, and the installable build is signed with a public test key. Push notifications have been tested only against a stand-in for Firebase.
 
 ## Documentation
 

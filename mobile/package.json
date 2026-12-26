@@ -35,6 +35,7 @@
     "postinstall": "node scripts/bundle-leaflet.js",
     "start": "expo start --dev-client",
     "android": "expo run:android",
+    "build:apk": "expo prebuild --platform android --no-install --clean && cd android && ./gradlew assembleRelease -PreactNativeArchitectures=arm64-v8a,armeabi-v7a",
     "typecheck": "tsc --noEmit",
     "test": "jest",
     "test:live": "jest --testMatch '**/live-tests/**/*.test.ts'"

@@ -6,36 +6,40 @@ Why the system is built this way is recorded in [ADR-001](./adr/ADR-001-event-dr
 
 ```mermaid
 flowchart TB
-    client([Client])
+    client([Android app])
 
     subgraph ingestion["ingestion-service (Python, FastAPI) :8000"]
         auth["Sign-in and squads"]
-        api["POST /api/v1/activities/complete"]
+        api["Activities, offline sync,<br/>challenges, devices"]
         worker["Outbox worker"]
     end
 
     subgraph pg["PostgreSQL 16"]
         subgraph ing_schema["schema: ingestion"]
-            accounts[("users, auth_sessions<br/>squads, squad_members")]
-            raw[("raw_activities")]
+            accounts[("users, auth_sessions<br/>squads, squad_members<br/>device_tokens")]
+            raw[("raw_activities<br/>activity_routes")]
             outbox[("outbox_events")]
         end
         subgraph score_schema["schema: scoring"]
             processed[("processed_events")]
-            boards[("squad_leaderboards<br/>squad_member_stats")]
+            boards[("squad_leaderboards<br/>squad_member_stats<br/>territories, challenges")]
+            alerts[("notifications<br/>member_devices")]
         end
     end
 
     subgraph kafka["Apache Kafka 3.7 (KRaft)"]
         topic[["fitquest.activities<br/>fitquest.territories<br/>fitquest.challenges<br/>fitquest.members<br/>3 partitions each"]]
-        dlt[["fitquest.activities.DLT<br/>1 partition"]]
+        dlt[["One .DLT topic for each<br/>1 partition"]]
     end
 
     subgraph scoring["scoring-service (Java 21, Spring Boot) :8080"]
         consumer["Kafka consumer"]
         read["GET leaderboards, territories, challenges"]
         admin["Admin DLT inspect and replay"]
+        sender["Alert sender"]
     end
+
+    firebase([Firebase])
 
     client -->|"sign in, join squad"| auth
     auth --> accounts
@@ -48,11 +52,15 @@ flowchart TB
     topic -->|"5. consume"| consumer
     consumer -->|"6. one transaction"| processed
     consumer -->|"6. one transaction"| boards
+    consumer -->|"6. one transaction"| alerts
     consumer -.->|"malformed, or 3 retries failed"| dlt
     dlt -.-> admin
     admin -.->|"corrected event"| topic
     boards --> read
     read -->|"7. query"| client
+    alerts --> sender
+    sender --> firebase
+    firebase -->|"push notification"| client
 ```
 
 Tokens are signed by the ingestion service and checked by both services with a shared secret, so neither calls the other. The API answers `202` after step 2. Scores therefore lag behind submissions; [benchmarks.md](./benchmarks.md) shows by how much.

@@ -11,7 +11,7 @@ Weeks 1–6 of the [roadmap](./README.md) are built. This plan orders what is le
 | 5. Territories | Areas claimed from GPS routes | 3 | [Built](./step-5-territories/implementation_plan.md) |
 | 6. Challenges | Squad goals with targets and completion | 1 | [Built](./step-6-challenges/implementation_plan.md) |
 | 7. Push notifications | Alerts for challenges, territories and streaks | 4, 5, 6 | [Built](./step-7-push-notifications/implementation_plan.md), not yet tried with a real Firebase project |
-| 8. Release | Installable Android app and final documentation | 4–7 | Next |
+| 8. Release | Installable Android app and final documentation | 4–7 | [Built](../mobile/README.md#install-it), for testing on your own phone |
 
 Login comes first because the Android app, offline sync and notifications all need to know who the user is. Challenges come before notifications because "challenge completed" is one of the alerts.
 
@@ -64,10 +64,8 @@ Login comes first because the Android app, offline sync and notifications all ne
 **Needs from the project owner:** a Firebase project.
 
 ## Step 8: Release
-- Build an installable APK with EAS Build and check it end to end.
+- Build an installable APK and check it end to end. GitHub Actions builds it instead of EAS Build, so no Expo account is needed.
 - Update the README and the architecture diagram.
 
-**Needs from the project owner:** an Expo account.
-
 ## Before Opening It to the Public
-Not part of the roadmap, but needed before real users sign up: HTTPS, limits on repeated sign-in attempts, email confirmation, password reset, account deletion, and a signing key of your own.
+Not part of the roadmap, but needed before real users sign up: HTTPS, limits on repeated sign-in attempts, email confirmation, password reset, account deletion, and signing keys of your own for tokens and for the app.
