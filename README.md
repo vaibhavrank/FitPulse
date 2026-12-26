@@ -76,11 +76,13 @@ Defaults work without configuration. To change ports or passwords, copy `.env.ex
 
 The default `JWT_SECRET` is public, so anyone could sign in as anyone. Set your own before other people can reach the services.
 
-**Upgrading an existing database:** PostgreSQL runs the setup scripts only for a new database. After updating the code, run them again to add missing tables. They change nothing that already exists:
+**Upgrading an existing database:** PostgreSQL runs the setup scripts only for a new database, and the scoring service does not start if a table is missing. After updating the code, add the missing tables before starting the services. The scripts change nothing that already exists:
 
 ```bash
+docker compose up -d --wait postgres
 docker compose exec postgres sh -c \
   'cat /docker-entrypoint-initdb.d/*.sql | psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+docker compose up -d --build --wait ingestion-fastapi scoring-springboot
 ```
 
 ## Test It
