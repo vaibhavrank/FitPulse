@@ -69,6 +69,8 @@ flowchart LR
 
 A squad always maps to the same partition, and each partition is read by one consumer at a time. A squad's leaderboard row therefore has a single writer and needs no lock. The scoring service currently runs one consumer thread for all three partitions; three is the most that could work in parallel without adding partitions.
 
+The outbox worker sends up to 100 events at a time, waits for Kafka to confirm all of them, then marks them published in one commit. Each API process has a worker, and a PostgreSQL advisory lock lets only one publish at a time, which keeps a squad's events in order.
+
 ## Storage Boundaries
 
 | Schema | Written and read by | Tables |
@@ -83,8 +85,8 @@ The services share one PostgreSQL instance but never read each other's schema. K
 | Failure | Behaviour |
 | :--- | :--- |
 | Client loses the response and retries with the same `event_id` | The original `202` is returned; nothing is stored or published again |
-| Kafka is down | The API still accepts activities; they wait in `outbox_events` |
-| The outbox worker stops after publishing but before marking the row | The event is published again and skipped through `processed_events` |
+| Kafka is down | The API still accepts activities; they wait in `outbox_events` and are sent in order when it returns |
+| The outbox worker stops after publishing but before marking the row | The batch is published again and skipped through `processed_events` |
 | Malformed or invalid event | Sent straight to the DLT; later events continue |
 | Another scoring error | Retried after 1, 2 and 4 seconds, then sent to the DLT |
 | PostgreSQL is down | The API returns `500`. The consumer waits at its current offset, retrying at most 10 seconds apart, and resumes when the database returns. Nothing goes to the DLT because of the outage |

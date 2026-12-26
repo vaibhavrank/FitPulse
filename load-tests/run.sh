@@ -46,7 +46,7 @@ load() {
 settings=$(docker compose exec -T ingestion-fastapi python -c '
 import json, os
 print(json.dumps({k.lower(): os.environ[k] for k in
-                  ("OUTBOX_POLL_INTERVAL_SECONDS", "OUTBOX_BATCH_SIZE")}))')
+                  ("OUTBOX_POLL_INTERVAL_SECONDS", "OUTBOX_BATCH_SIZE", "WEB_CONCURRENCY")}))')
 machine=$(jq -n --arg cpu "$(sed -n 's/^model name.*: //p' /proc/cpuinfo | head -1)" \
   --argjson cores "$(docker info -f '{{.NCPU}}')" \
   --argjson bytes "$(docker info -f '{{.MemTotal}}')" \

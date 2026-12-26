@@ -74,13 +74,13 @@ GitHub Actions runs all of these on every pull request, then builds the images a
 
 Measured on one 4 vCPU cloud VM that also ran the load generator:
 
-| | Default settings | Faster outbox settings |
-| :--- | ---: | ---: |
-| API p99 at 200 requests per second | 21 ms | 82 ms |
-| Highest rate the API accepted | 233 per second | 224 per second |
-| Highest rate published to scoring | 78 per second | 197 per second |
+| Requests per second | Accepted per second | API p99 | Usual delay to score |
+| ---: | ---: | ---: | ---: |
+| 200 | 200 | 9 ms | 0.3 s |
+| 500 | 500 | 285 ms | 0.6 s |
+| 1,000 | 602 | 1.3 s | 1.2 s |
 
-The roadmap's goal of 500–1,000 requests per second is not met yet; the outbox worker is the first limit to remove. No accepted activity was lost or counted twice in any run. See the [full results and how to repeat them](docs/benchmarks.md).
+This meets the lower end of the roadmap's goal of 500–1,000 requests per second. No accepted activity was lost or counted twice in any run. See the [full results and how to repeat them](docs/benchmarks.md).
 
 ## Project Status
 
