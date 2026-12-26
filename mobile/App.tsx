@@ -1,7 +1,15 @@
 import * as Network from 'expo-network';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, AppState, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  AppState,
+  KeyboardAvoidingView,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { Provider } from 'react-redux';
 
@@ -51,7 +59,8 @@ function Home({ user }: { user: User }) {
 
   return (
     <>
-      <View style={ui.grow}>
+      {/* Keeps the keyboard from covering the buttons under a field. */}
+      <KeyboardAvoidingView style={ui.grow} behavior="padding">
         {tab === 'Record' && (
           <RecordScreen
             userId={user.id}
@@ -63,7 +72,7 @@ function Home({ user }: { user: User }) {
         {tab === 'Map' && <MapScreen squad={squads.selected} />}
         {tab === 'Squad' && <SquadScreen userId={user.id} squads={squads} />}
         {tab === 'History' && <HistoryScreen user={user} />}
-      </View>
+      </KeyboardAvoidingView>
       <View style={styles.tabs} accessibilityRole="tablist">
         {TABS.map((name) => (
           <Pressable

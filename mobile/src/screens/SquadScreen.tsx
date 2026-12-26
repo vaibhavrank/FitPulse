@@ -87,6 +87,7 @@ function SquadDetails({ userId, squad, header }: SquadDetailsProps) {
 
   return (
     <ScrollView
+      keyboardShouldPersistTaps="handled"
       contentContainerStyle={styles.screen}
       refreshControl={<RefreshControl refreshing={busy} onRefresh={load} />}
     >
