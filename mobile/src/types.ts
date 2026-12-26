@@ -1,0 +1,27 @@
+export const ACTIVITY_TYPES = ['RUN', 'WALK', 'CYCLING', 'HIIT'] as const;
+export type ActivityType = (typeof ACTIVITY_TYPES)[number];
+
+export const ACTIVITY_LABELS: Record<ActivityType, string> = {
+  RUN: 'Run',
+  WALK: 'Walk',
+  CYCLING: 'Cycle',
+  HIIT: 'HIIT',
+};
+
+/** HIIT earns XP by time, so it is recorded without GPS. */
+export const usesGps = (type: ActivityType) => type !== 'HIIT';
+
+/** Longitude, latitude, seconds since the start: the order the API expects. */
+export type RoutePoint = [longitude: number, latitude: number, seconds: number];
+
+export interface User {
+  id: string;
+  email: string;
+  display_name: string;
+}
+
+export interface Squad {
+  id: string;
+  name: string;
+  invite_code: string;
+}

@@ -196,6 +196,15 @@ def test_squads_are_joined_by_invite_code(client: TestClient) -> None:
         assert joined.json() == squad
     assert client.get("/api/v1/squads", headers=friend).json() == [squad]
 
+    members = f"/api/v1/squads/{squad['id']}/members"
+    ids = [
+        client.get("/api/v1/auth/me", headers=h).json()["id"] for h in (owner, friend)
+    ]
+    assert client.get(members, headers=friend).json() == [
+        {"user_id": user_id, "display_name": "Asha"} for user_id in ids
+    ]
+    assert client.get(members, headers=sign_up(client)).status_code == 403
+
     unknown = client.post(
         "/api/v1/squads/join", json={"invite_code": "WRONG"}, headers=friend
     )

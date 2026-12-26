@@ -1,0 +1,212 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Alert, ScrollView, Text, View } from 'react-native';
+
+import { Button, Choices, ErrorText, Stat, styles } from '../components/ui';
+import { workouts } from '../db';
+import type { Workout } from '../db/workouts';
+import { formatDistance, formatDuration } from '../format';
+import { routeDistance } from '../geo';
+import { RouteMap } from '../map/RouteMap';
+import {
+  discardWorkout,
+  finishWorkout,
+  isTracking,
+  resumeWorkout,
+  startWorkout,
+} from '../recording/recorder';
+import { workoutSaved } from '../services';
+import {
+  ACTIVITY_LABELS,
+  ACTIVITY_TYPES,
+  type ActivityType,
+  type RoutePoint,
+  usesGps,
+} from '../types';
+import { useAction } from '../useAction';
+import type { Squads } from '../useSquads';
+
+interface Props {
+  userId: string;
+  squads: Squads;
+  onFinished: () => void;
+  onNeedsSquad: () => void;
+}
+
+export function RecordScreen({ userId, squads, onFinished, onNeedsSquad }: Props) {
+  const [workout, setWorkout] = useState(() => workouts.current());
+  const refresh = useCallback(() => setWorkout(workouts.current()), []);
+
+  if (workout) {
+    return (
+      <ActiveWorkout
+        workout={workout}
+        onEnded={(saved) => {
+          refresh();
+          if (saved) onFinished();
+        }}
+      />
+    );
+  }
+  return (
+    <NewWorkout userId={userId} squads={squads} onStarted={refresh} onNeedsSquad={onNeedsSquad} />
+  );
+}
+
+interface NewWorkoutProps {
+  userId: string;
+  squads: Squads;
+  onStarted: () => void;
+  onNeedsSquad: () => void;
+}
+
+function NewWorkout({ userId, squads, onStarted, onNeedsSquad }: NewWorkoutProps) {
+  const [type, setType] = useState<ActivityType>('RUN');
+  const { busy, error, run } = useAction();
+  const squad = squads.selected;
+
+  if (!squad) {
+    return (
+      <View style={styles.screen}>
+        <Text style={styles.title}>Join a squad first</Text>
+        <Text style={styles.text}>Each workout earns XP for one of your squads.</Text>
+        <Button title="Create or join a squad" onPress={onNeedsSquad} />
+      </View>
+    );
+  }
+  return (
+    <ScrollView contentContainerStyle={styles.screen}>
+      <Text style={styles.title}>New workout</Text>
+      <Text style={styles.heading}>Activity</Text>
+      <Choices
+        options={ACTIVITY_TYPES.map((value) => ({ value, label: ACTIVITY_LABELS[value] }))}
+        value={type}
+        onChange={setType}
+      />
+      <Text style={styles.heading}>Squad</Text>
+      <Choices
+        options={squads.squads.map(({ id, name }) => ({ value: id, label: name }))}
+        value={squad.id}
+        onChange={squads.select}
+      />
+      <Text style={styles.muted}>
+        {usesGps(type)
+          ? 'Your route is recorded with GPS, also when the screen is off or you are offline.'
+          : 'HIIT earns XP by time, so your location is not used.'}
+      </Text>
+      <ErrorText>{error}</ErrorText>
+      <Button
+        title="Start"
+        busy={busy}
+        onPress={() =>
+          run(async () => {
+            await startWorkout(type, squad.id, userId);
+            onStarted();
+          })
+        }
+      />
+    </ScrollView>
+  );
+}
+
+interface ActiveWorkoutProps {
+  workout: Workout;
+  onEnded: (saved: boolean) => void;
+}
+
+function ActiveWorkout({ workout, onEnded }: ActiveWorkoutProps) {
+  const gps = usesGps(workout.activity_type);
+  const [now, setNow] = useState(Date.now);
+  const [route, setRoute] = useState<RoutePoint[]>(() => workouts.points(workout.event_id));
+  const [interrupted, setInterrupted] = useState(false);
+  const { busy, error, run } = useAction();
+
+  useEffect(() => {
+    const check = () => isTracking(workout).then((tracking) => setInterrupted(!tracking));
+    void check();
+    const clock = setInterval(() => setNow(Date.now()), 1000);
+    const updates = setInterval(() => {
+      const last = workouts.points(workout.event_id, { onlyLast: true })[0]?.[2];
+      setRoute((shown) =>
+        shown.at(-1)?.[2] === last ? shown : workouts.points(workout.event_id),
+      );
+      void check();
+    }, 3000);
+    return () => {
+      clearInterval(clock);
+      clearInterval(updates);
+    };
+  }, [workout]);
+
+  const seconds = interrupted ? (route.at(-1)?.[2] ?? 0) : (now - workout.started_at) / 1000;
+
+  function confirmDiscard() {
+    Alert.alert('Discard this workout?', 'It cannot be recovered.', [
+      { text: 'Keep', style: 'cancel' },
+      {
+        text: 'Discard',
+        style: 'destructive',
+        onPress: () =>
+          run(async () => {
+            await discardWorkout(workout);
+            onEnded(false);
+          }),
+      },
+    ]);
+  }
+
+  return (
+    <View style={[styles.screen, styles.grow]}>
+      <Text style={styles.title}>{ACTIVITY_LABELS[workout.activity_type]}</Text>
+      <View style={styles.row}>
+        <Stat label="Time" value={formatDuration(seconds)} />
+        {gps && (
+          <Stat
+            label="Distance"
+            value={formatDistance(
+              route.length > 1 ? routeDistance(route, workout.activity_type) : 0,
+            )}
+          />
+        )}
+      </View>
+      {gps && (
+        <View style={styles.grow}>
+          <RouteMap route={route} />
+        </View>
+      )}
+      {gps && !interrupted && route.length === 0 && (
+        <Text style={styles.muted}>Waiting for a GPS signal. It works best outdoors.</Text>
+      )}
+      {interrupted && (
+        <>
+          <Text style={styles.text}>
+            Recording stopped because the app was closed. Your route up to then is saved.
+          </Text>
+          <Button
+            kind="secondary"
+            title="Continue recording"
+            disabled={busy}
+            onPress={() =>
+              run(async () => {
+                await resumeWorkout();
+                setInterrupted(false);
+              })
+            }
+          />
+        </>
+      )}
+      <ErrorText>{error}</ErrorText>
+      <Button
+        title="Finish"
+        busy={busy}
+        onPress={() =>
+          run(async () => {
+            await finishWorkout(workout);
+            workoutSaved();
+            onEnded(true);
+          })
+        }
+      />
+      <Button kind="danger" title="Discard" disabled={busy} onPress={confirmDiscard} />
+    </View>
+  );
+}

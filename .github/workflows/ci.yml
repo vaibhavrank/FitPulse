@@ -48,9 +48,28 @@ jobs:
       - run: mvn -B --no-transfer-progress verify
         working-directory: services/scoring-springboot
 
+  mobile:
+    name: Android app (types, tests, bundle)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npx expo export --platform android
+
   docker:
     name: Docker images & end-to-end smoke test
-    needs: [python, java]
+    needs: [python, java, mobile]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -59,6 +78,14 @@ jobs:
       - name: Start the stack
         run: docker compose up -d --wait --wait-timeout 180 ingestion-fastapi scoring-springboot
       - run: bash .github/scripts/smoke-test.sh
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - name: Offline queue of the Android app
+        run: npm ci && npm run test:live
+        working-directory: mobile
       - name: Show logs on failure
         if: failure()
         run: docker compose logs --no-color --tail 200

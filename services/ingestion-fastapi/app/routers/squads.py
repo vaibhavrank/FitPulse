@@ -8,8 +8,13 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
 from app.dependencies import CurrentUserId, DbSession
-from app.models import Squad, SquadMember
-from app.schemas import SquadCreateRequest, SquadJoinRequest, SquadResponse
+from app.models import Squad, SquadMember, User
+from app.schemas import (
+    SquadCreateRequest,
+    SquadJoinRequest,
+    SquadMemberResponse,
+    SquadResponse,
+)
 
 router = APIRouter(prefix="/api/v1/squads", tags=["squads"])
 
@@ -77,3 +82,25 @@ def join_squad(
             if db.get(SquadMember, (user_id, response.id)) is None:
                 raise
     return response
+
+
+@router.get("/{squad_id}/members", response_model=list[SquadMemberResponse])
+def list_members(
+    squad_id: uuid.UUID, user_id: CurrentUserId, db: DbSession
+) -> list[SquadMemberResponse]:
+    """List a squad's members, in the order they joined, to its members only."""
+    members = [
+        SquadMemberResponse(user_id=user.id, display_name=user.display_name)
+        for user in db.scalars(
+            select(User)
+            .join(SquadMember, SquadMember.user_id == User.id)
+            .where(SquadMember.squad_id == squad_id)
+            .order_by(SquadMember.joined_at)
+        )
+    ]
+    if user_id not in {member.user_id for member in members}:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You are not a member of this squad.",
+        )
+    return members

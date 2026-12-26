@@ -277,3 +277,10 @@ class SquadResponse(BaseModel):
     id: uuid.UUID
     name: str
     invite_code: str
+
+
+class SquadMemberResponse(BaseModel):
+    """Squad member as seen by the other members; leaves out the email address."""
+
+    user_id: uuid.UUID
+    display_name: str
