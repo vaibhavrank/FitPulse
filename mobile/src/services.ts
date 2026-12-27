@@ -1,4 +1,4 @@
-import { api } from './api';
+import { api, servers } from './api';
 import { workouts } from './db';
 import { store } from './store';
 import { syncFinished, syncStarted, workoutsChanged } from './store/syncSlice';
@@ -11,7 +11,9 @@ export async function syncNow() {
   const user = store.getState().auth.user;
   if (!user || workouts.pending(user.id, 1).length === 0) return;
   store.dispatch(syncStarted());
-  store.dispatch(syncFinished(await queue.flush()));
+  const outcome = await queue.flush();
+  store.dispatch(syncFinished(outcome));
+  if (outcome === 'done') void servers.wake();
 }
 
 /** Tell the screens that saved workouts have changed, then try to send them. */

@@ -46,11 +46,10 @@ class DltReplayServiceTest {
         kafkaTemplate = mock(KafkaTemplate.class);
         service =
                 new DltReplayService(
-                        consumerFactory,
-                        kafkaTemplate,
+                        new KafkaActivityQueue(
+                                consumerFactory, kafkaTemplate, "fitquest.activities.DLT"),
                         new JacksonConfig().kafkaObjectMapper(),
-                        "fitquest.activities",
-                        "fitquest.activities.DLT");
+                        "fitquest.activities");
     }
 
     @Test

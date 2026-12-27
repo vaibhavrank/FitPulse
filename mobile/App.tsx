@@ -13,6 +13,7 @@ import {
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { Provider } from 'react-redux';
 
+import { servers } from './src/api';
 import { styles as ui } from './src/components/ui';
 import { phone } from './src/push';
 import { HistoryScreen } from './src/screens/HistoryScreen';
@@ -38,10 +39,30 @@ export default function App() {
       <SafeAreaProvider>
         <SafeAreaView style={styles.app}>
           <StatusBar style="dark" />
+          <StartingNotice />
           <Root />
         </SafeAreaView>
       </SafeAreaProvider>
     </Provider>
+  );
+}
+
+/** Wake the servers when the app opens, and explain the wait if they were stopped. */
+function StartingNotice() {
+  const [starting, setStarting] = useState(false);
+  useEffect(() => {
+    servers.onStarting = setStarting;
+    void servers.wake();
+    const appState = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void servers.wake();
+    });
+    return () => appState.remove();
+  }, []);
+  if (!starting) return null;
+  return (
+    <Text accessibilityRole="alert" style={styles.notice}>
+      Starting the FitPulse server. This can take a minute or two.
+    </Text>
   );
 }
 
@@ -122,6 +143,7 @@ function usePushNotifications(userId: string) {
 
 const styles = StyleSheet.create({
   app: { flex: 1, backgroundColor: colors.background },
+  notice: { padding: 12, textAlign: 'center', color: '#fff', backgroundColor: colors.primary },
   tabs: {
     flexDirection: 'row',
     borderTopWidth: 1,

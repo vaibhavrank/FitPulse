@@ -136,7 +136,7 @@ export class FitPulseApi {
   async sync(activities: SyncItem[]): Promise<SyncResult[]> {
     const response = await this.client.request<{ results: SyncResult[] }>(
       `${this.apiUrl}/api/v1/activities/sync`,
-      { method: 'POST', body: { activities }, timeoutMs: 60_000 },
+      { method: 'POST', body: { activities } },
     );
     return response.results;
   }

@@ -105,11 +105,14 @@ public class KafkaConsumerConfig {
     @Bean
     public ConcurrentKafkaListenerContainerFactory<String, String> kafkaListenerContainerFactory(
             ConsumerFactory<String, String> consumerFactory,
-            CommonErrorHandler commonErrorHandler) {
+            CommonErrorHandler commonErrorHandler,
+            @Value("${fitquest.event-queue:kafka}") String eventQueue) {
         ConcurrentKafkaListenerContainerFactory<String, String> factory =
                 new ConcurrentKafkaListenerContainerFactory<>();
         factory.setConsumerFactory(consumerFactory);
         factory.setCommonErrorHandler(commonErrorHandler);
+        // Without Kafka, PostgresQueueConsumer passes events to the same consumers.
+        factory.setAutoStartup(eventQueue.equals("kafka"));
         factory.getContainerProperties().setAckMode(ContainerProperties.AckMode.RECORD);
         return factory;
     }

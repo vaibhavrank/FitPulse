@@ -6,14 +6,21 @@ spring:
     name: scoring-service
 
   datasource:
-    url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/${POSTGRES_DB:fitquest}?currentSchema=${POSTGRES_SCHEMA:scoring}
+    url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/${POSTGRES_DB:fitquest}?sslmode=${POSTGRES_SSLMODE:prefer}
     username: ${POSTGRES_USER:fitquest_user}
     password: ${POSTGRES_PASSWORD:fitquest_pass}
     driver-class-name: org.postgresql.Driver
     hikari:
+      maximum-pool-size: ${POSTGRES_POOL_SIZE:10}
       data-source-properties:
         # Seconds. Without it, a query in flight when PostgreSQL freezes would block forever.
         socketTimeout: ${POSTGRES_SOCKET_TIMEOUT_SECONDS:30}
+
+  task:
+    scheduling:
+      pool:
+        # Lets the event queue, the alert sender and the streak warnings run side by side.
+        size: 3
 
   jpa:
     open-in-view: false
@@ -21,7 +28,7 @@ spring:
       ddl-auto: validate
     properties:
       hibernate:
-        default_schema: ${POSTGRES_SCHEMA:scoring}
+        default_schema: scoring
         jdbc:
           time_zone: UTC
 
@@ -44,6 +51,11 @@ spring:
         enable.idempotence: true
 
 fitquest:
+  # What carries events here: kafka, or postgres for hosting without Kafka. The ingestion
+  # service needs the same value. The topic and retry settings below apply to both.
+  event-queue: ${EVENT_QUEUE:kafka}
+  queue:
+    poll-interval: ${EVENT_QUEUE_POLL_INTERVAL:PT1S}
   kafka:
     topics:
       activities: ${KAFKA_ACTIVITIES_TOPIC:fitquest.activities}

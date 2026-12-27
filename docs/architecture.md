@@ -91,7 +91,7 @@ The outbox worker sends up to 100 events at a time, waits for Kafka to confirm a
 | `ingestion` | `ingestion-service` only | `users`, `auth_sessions`, `squads`, `squad_members`, `raw_activities`, `activity_routes`, `device_tokens`, `outbox_events` |
 | `scoring` | `scoring-service` only | `processed_events`, `squad_leaderboards`, `squad_member_stats`, `territories`, `challenges`, `scored_activities`, `members`, `member_squads`, `member_devices`, `notifications` |
 
-The services share one PostgreSQL instance but never read each other's schema. Kafka is the only link between them. The shared instance is still a shared point of failure.
+The services share one PostgreSQL instance but never read each other's schema. Kafka is the only link between them. Where there is none, the `queue.events` table takes its place ([hosting.md](./hosting.md)). The shared instance is still a shared point of failure.
 
 ## Push Notifications
 

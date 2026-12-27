@@ -1,0 +1,62 @@
+# The hosted version on one computer, with the limits of Render's free plan. Use it to
+# check a change before deploying it:
+#   docker compose -f infra/render/docker-compose.yml up -d --build --wait
+#   bash .github/scripts/smoke-test.sh
+name: fitpulse-hosted
+
+x-common: &common
+  EVENT_QUEUE: postgres
+  POSTGRES_HOST: postgres
+  POSTGRES_DB: postgres
+  POSTGRES_USER: postgres
+  POSTGRES_PASSWORD: local-only
+  POSTGRES_POOL_SIZE: 3
+  JWT_SECRET: only-for-trying-the-hosted-version-0123456789
+
+services:
+  postgres: # Starts empty, like a new Supabase project.
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_PASSWORD: local-only
+    healthcheck:
+      # The image's temporary setup server does not listen on the network.
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "postgres"]
+      interval: 2s
+      retries: 30
+
+  api:
+    build: ../../services/ingestion-fastapi
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      <<: *common
+      POSTGRES_MAX_OVERFLOW: 1
+    ports: ["8000:8000"]
+    cpus: 0.1
+    mem_limit: 512m
+    memswap_limit: 512m
+    healthcheck:
+      # The image's own check starts Python, which takes too long with so little CPU.
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8000"]
+      interval: 5s
+      start_period: 120s
+
+  scoring:
+    build:
+      context: ../..
+      dockerfile: infra/render/scoring.Dockerfile
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      <<: *common
+      ADMIN_API_KEY: only-for-trying-the-hosted-version
+    ports: ["8080:8080"]
+    cpus: 0.1
+    mem_limit: 512m
+    memswap_limit: 512m
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8080"]
+      interval: 5s
+      start_period: 240s

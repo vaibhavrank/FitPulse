@@ -52,7 +52,7 @@ class KafkaConsumerConfigTest {
                 config.commonErrorHandler(recoverer, 1000L, 2.0, 3, 10000L);
 
         ConcurrentKafkaListenerContainerFactory<String, String> containerFactory =
-                config.kafkaListenerContainerFactory(consumerFactory, errorHandler);
+                config.kafkaListenerContainerFactory(consumerFactory, errorHandler, "kafka");
 
         assertThat(containerFactory.getConsumerFactory()).isSameAs(consumerFactory);
         assertThat(containerFactory.getContainerProperties().getAckMode())

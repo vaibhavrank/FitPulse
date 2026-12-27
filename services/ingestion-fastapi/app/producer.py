@@ -34,6 +34,42 @@ class OutboundEvent:
     headers: Mapping[str, str]
 
 
+class EventPublisher(Protocol):
+    """Carries events to the scoring service."""
+
+    def publish_batch(
+        self, events: Sequence[OutboundEvent]
+    ) -> list[Exception | None]: ...
+
+    def check_connectivity(self) -> bool: ...
+
+    def close(self) -> None: ...
+
+
+REQUIRED_HEADERS = ("trace_id", "correlation_id", "event_id", "timestamp")
+
+
+def event_json(event: OutboundEvent) -> str:
+    """Serialize the payload of an event."""
+    if not event.key:
+        raise ValueError("Event key (squad_id) must be non-empty.")
+    return json.dumps(dict(event.payload), separators=(",", ":"), sort_keys=True)
+
+
+def event_headers(event: OutboundEvent) -> dict[str, str]:
+    """Complete the headers of an event and check that none is missing."""
+    merged = {str(k): str(v) for k, v in (event.headers or {}).items()}
+    if "event_id" not in merged and "event_id" in event.payload:
+        merged["event_id"] = str(event.payload["event_id"])
+    if "timestamp" not in merged:
+        merged["timestamp"] = datetime.now(UTC).isoformat()
+
+    missing = [name for name in REQUIRED_HEADERS if not merged.get(name)]
+    if missing:
+        raise ValueError(f"Missing required event headers: {', '.join(missing)}")
+    return merged
+
+
 class ProducerProtocol(Protocol):
     """Minimal confluent-kafka Producer interface for dependency injection."""
 
@@ -56,8 +92,6 @@ class ProducerProtocol(Protocol):
 
 class KafkaProducerWrapper:
     """Thread-safe JSON producer wrapper with squad_id keying and trace headers."""
-
-    REQUIRED_HEADERS = ("trace_id", "correlation_id", "event_id", "timestamp")
 
     def __init__(
         self,
@@ -114,40 +148,15 @@ class KafkaProducerWrapper:
 
     def _serialize(self, event: OutboundEvent) -> dict[str, Any]:
         """Build a JSON record with a UTF-8 key and headers."""
-        if not event.key:
-            raise ValueError("Kafka partition key (squad_id) must be non-empty.")
         return {
             "topic": event.topic,
-            "value": json.dumps(
-                dict(event.payload), separators=(",", ":"), sort_keys=True
-            ).encode("utf-8"),
+            "value": event_json(event).encode("utf-8"),
             "key": event.key.encode("utf-8"),
-            "headers": self._build_headers(
-                payload=event.payload, headers=event.headers
-            ),
+            "headers": [
+                (name, value.encode("utf-8"))
+                for name, value in event_headers(event).items()
+            ],
         }
-
-    def _build_headers(
-        self,
-        *,
-        payload: Mapping[str, Any],
-        headers: Mapping[str, str] | None,
-    ) -> list[tuple[str, str | bytes | None]]:
-        merged: dict[str, str] = {
-            str(k): str(v) for k, v in (headers or {}).items()
-        }
-        if "event_id" not in merged and "event_id" in payload:
-            merged["event_id"] = str(payload["event_id"])
-        if "timestamp" not in merged:
-            merged["timestamp"] = datetime.now(UTC).isoformat()
-
-        missing = [name for name in self.REQUIRED_HEADERS if not merged.get(name)]
-        if missing:
-            raise ValueError(
-                f"Missing required Kafka headers: {', '.join(missing)}"
-            )
-
-        return [(k, v.encode("utf-8")) for k, v in merged.items()]
 
     def check_connectivity(self, timeout_seconds: float = 1.5) -> bool:
         """Verify Kafka broker reachability via cluster metadata query."""

@@ -52,6 +52,7 @@ import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.kafka.core.ConsumerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.util.TestSocketUtils;
@@ -63,6 +64,7 @@ import org.testcontainers.utility.MountableFile;
 
 /** Full consumer flow against real Kafka and PostgreSQL using the production init scripts. */
 @Testcontainers
+@DirtiesContext
 @ExtendWith(OutputCaptureExtension.class)
 @SpringBootTest(
         webEnvironment = WebEnvironment.RANDOM_PORT,
@@ -108,7 +110,7 @@ class ScoringPipelineIT {
     @Autowired private TestRestTemplate rest;
     @Autowired private NotificationService notificationService;
 
-    private String squadId;
+    String squadId;
     private String userId;
 
     @DynamicPropertySource
@@ -279,7 +281,7 @@ class ScoringPipelineIT {
                 stopPostgres();
             }
             awaitAttemptBeyondRetryLimit(output, eventId);
-            assertThat(dltRecordsForSquad()).isEmpty();
+            assertNoDeadLettersDuringOutage();
         } finally {
             if (frozen) {
                 docker().unpauseContainerCmd(POSTGRES.getContainerId()).exec();
@@ -515,6 +517,10 @@ class ScoringPipelineIT {
         return controllers;
     }
 
+    void assertNoDeadLettersDuringOutage() {
+        assertThat(dltRecordsForSquad()).isEmpty();
+    }
+
     private static DockerClient docker() {
         return POSTGRES.getDockerClient();
     }
@@ -531,7 +537,7 @@ class ScoringPipelineIT {
     }
 
     /** Ordinary failures are dead-lettered on attempt 4, so attempt 6 proves scoring is waiting. */
-    private void awaitAttemptBeyondRetryLimit(CapturedOutput output, String eventId) {
+    void awaitAttemptBeyondRetryLimit(CapturedOutput output, String eventId) {
         await().atMost(Duration.ofSeconds(60))
                 .until(() ->
                         output.getOut()
@@ -553,7 +559,7 @@ class ScoringPipelineIT {
         send(TOPIC, squadId, eventId, payload);
     }
 
-    private void send(String topic, String key, String eventId, String payload) throws Exception {
+    void send(String topic, String key, String eventId, String payload) throws Exception {
         ProducerRecord<String, String> record = new ProducerRecord<>(topic, key, payload);
         record.headers().add("event_id", eventId.getBytes(StandardCharsets.UTF_8));
         kafkaTemplate.send(record).get(10, TimeUnit.SECONDS);
@@ -610,7 +616,7 @@ class ScoringPipelineIT {
         return recordsForSquad(DLT);
     }
 
-    private List<ConsumerRecord<String, String>> recordsForSquad(String dlt) {
+    List<ConsumerRecord<String, String>> recordsForSquad(String dlt) {
         TopicPartition partition = new TopicPartition(dlt, 0);
         List<ConsumerRecord<String, String>> found = new ArrayList<>();
         try (Consumer<String, String> consumer =

@@ -6,7 +6,7 @@ Records workouts with GPS, keeps them on the phone, and sends them when there is
 
 No Android tools are needed to build the app, because GitHub builds it:
 
-1. Open [Android APK](https://github.com/vaibhavrank/FitPulse/actions/workflows/android-apk.yml) on GitHub and select **Run workflow**. Keep the addresses if your phone connects by USB.
+1. Open [Android APK](https://github.com/vaibhavrank/FitPulse/actions/workflows/android-apk.yml) on GitHub and select **Run workflow**. Keep the addresses if your phone connects by USB. For [the hosted version](../docs/hosting.md), enter its two `https` addresses, and skip step 3: the APK can be installed on the phone directly.
 2. When the run finishes, download `FitPulse` from its **Artifacts** and unzip it.
 3. Start the [backend](../README.md#run-it-locally), connect the phone with USB debugging on, and run:
 

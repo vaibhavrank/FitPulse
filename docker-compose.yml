@@ -112,7 +112,6 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-fitquest}
       POSTGRES_USER: ${POSTGRES_USER:-fitquest_user}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fitquest_pass}
-      POSTGRES_SCHEMA: ingestion
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       KAFKA_TOPIC: fitquest.activities
       KAFKA_TERRITORIES_TOPIC: fitquest.territories
@@ -154,7 +153,6 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-fitquest}
       POSTGRES_USER: ${POSTGRES_USER:-fitquest_user}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fitquest_pass}
-      POSTGRES_SCHEMA: scoring
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       KAFKA_ACTIVITIES_TOPIC: fitquest.activities
       KAFKA_ACTIVITIES_DLT_TOPIC: ${KAFKA_ACTIVITIES_DLT_TOPIC:-fitquest.activities.DLT}

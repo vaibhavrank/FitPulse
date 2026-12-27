@@ -3,12 +3,10 @@
 -- Week 2 Ingestion Schema Migration: Raw Activities Table
 -- ============================================================================
 
-CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
-
 CREATE SCHEMA IF NOT EXISTS ingestion;
 
 CREATE TABLE IF NOT EXISTS ingestion.raw_activities (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     event_id UUID NOT NULL UNIQUE,
     user_id UUID NOT NULL,
     squad_id UUID NOT NULL,

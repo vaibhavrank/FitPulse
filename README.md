@@ -68,6 +68,8 @@ Workouts finished offline go to `POST /api/v1/activities/sync`, up to 50 at a ti
 | http://localhost:8080/actuator/health | Scoring service health |
 | http://localhost:8090 | Kafka UI, after `docker compose up -d kafka-ui` |
 
+To put it on the internet for free, see [Free public hosting](docs/hosting.md).
+
 To use it from a phone, see the [Android app](mobile/README.md).
 
 To turn on push notifications, see [Set up alerts](mobile/README.md#set-up-alerts).
@@ -136,6 +138,7 @@ Weeks 1–6 of the [8-week roadmap](plans/README.md), login, offline sync, the [
 | [docs/adr/](docs/adr/) | Architecture decision records |
 | [docs/benchmarks.md](docs/benchmarks.md) | Load test results and how to repeat them |
 | [docs/events.md](docs/events.md) | Event contracts |
+| [docs/hosting.md](docs/hosting.md) | Free public hosting on Render and Supabase |
 | [mobile/README.md](mobile/README.md) | Running and testing the Android app |
 | [SPECIFICATION.md](SPECIFICATION.md) | Services, topics and API surface, including planned endpoints |
 | [CONSTITUTION.md](CONSTITUTION.md) | Engineering principles |
