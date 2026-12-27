@@ -3,7 +3,7 @@
 ## 1. Bounded Contexts & Partitioning Rules
 - **Producer Context (`ingestion-service`):** Owns activity capture, GPS track validation, and user/device registration.
 - **Consumer Context (`scoring-service`):** Owns XP calculation, streak evaluation, squad leaderboards, and territory control.
-- **Partition Key Strategy:** Every event **must** use `squad_id` (UTF-8 UUID string) as the Kafka message key. This guarantees all state transitions for a given squad land on the exact same Kafka partition and are processed strictly in order.
+- **Partition Key Strategy:** Every event about a squad **must** use `squad_id` (UTF-8 UUID string) as the Kafka message key. `MemberUpdatedEvent` is about a person and uses `user_id`. This guarantees all state transitions for a given squad land on the exact same Kafka partition and are processed strictly in order.
 
 ---
 
@@ -103,3 +103,45 @@
   ]
 }
 ```
+
+---
+
+### 2.3 `ChallengeCreatedEvent`
+- **Topic:** `fitquest.challenges`
+- **DLT Topic:** `fitquest.challenges.DLT`
+- **Event Type Header:** `challenge.created`
+- **Schema Version:** `1.0.0`
+- **Trigger:** Emitted when a member starts a challenge (`POST /squads/{squadId}/challenges`). The client creates the `challenge_id` and resends the same one on every retry.
+
+#### JSON Payload Specification
+| Field | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| `event_id` | `string (UUIDv4)` | Yes | The `challenge_id`, which also makes the event idempotent. |
+| `schema_version` | `string` | Yes | Semantic version of contract (`"1.0.0"`). |
+| `occurred_at` | `string (ISO-8601)` | Yes | UTC timestamp when the challenge was created. |
+| `user_id` | `string (UUIDv4)` | Yes | Member who created it. |
+| `squad_id` | `string (UUIDv4)` | Yes | Partition key. Squad that takes part. |
+| `title` | `string (1-50)` | Yes | Name shown to the squad. |
+| `goal_type` | `string (enum)` | Yes | One of: `DISTANCE`, `XP`, `ACTIVITIES`. |
+| `target` | `number (> 0)` | Yes | Metres for `DISTANCE`, otherwise a count. |
+| `starts_at`, `ends_at` | `string (ISO-8601)` | Yes | Activities count from the start up to, but not including, the end. |
+
+---
+
+### 2.4 `MemberUpdatedEvent`
+- **Topic:** `fitquest.members`
+- **DLT Topic:** `fitquest.members.DLT`
+- **Event Type Header:** `member.updated`
+- **Schema Version:** `1.0.0`
+- **Trigger:** Emitted when a user creates or joins a squad, and when a phone is registered or unregistered for alerts.
+- **Meaning:** Holds everything the member has now and replaces all earlier events about them. An event older than the last one applied is ignored.
+
+#### JSON Payload Specification
+| Field | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| `event_id` | `string (UUIDv4)` | Yes | Globally unique event ID. |
+| `schema_version` | `string` | Yes | Semantic version of contract (`"1.0.0"`). |
+| `occurred_at` | `string (ISO-8601)` | Yes | UTC timestamp of the change. |
+| `user_id` | `string (UUIDv4)` | Yes | Partition key. |
+| `squads` | `array` | Yes | `squad_id` and `name` of every squad the member belongs to. |
+| `device_tokens` | `array (string)` | Yes | Firebase tokens of the phones that receive the member's alerts. |

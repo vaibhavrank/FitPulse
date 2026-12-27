@@ -138,6 +138,14 @@ class ActivitySyncResponse(BaseModel):
     results: list[ActivitySyncResult]
 
 
+class GoalType(StrEnum):
+    """What a squad challenge counts."""
+
+    DISTANCE = "DISTANCE"
+    XP = "XP"
+    ACTIVITIES = "ACTIVITIES"
+
+
 class ActivityCompletedEvent(BaseModel):
     """Canonical ActivityCompletedEvent v1.0.0 matching the JSON Schema contract."""
 
@@ -193,6 +201,24 @@ class TerritoryClaimedEvent(BaseModel):
     squad_id: uuid.UUID
     territory_id: str = Field(min_length=3, max_length=128)
     polygon_coordinates: list[tuple[float, float]] = Field(min_length=4)
+
+
+class ChallengeCreatedEvent(BaseModel):
+    """ChallengeCreatedEvent v1.0.0 matching the JSON Schema contract."""
+
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+    # Also identifies the challenge.
+    event_id: uuid.UUID
+    schema_version: Literal["1.0.0"] = "1.0.0"
+    occurred_at: AwareDatetime
+    user_id: uuid.UUID
+    squad_id: uuid.UUID
+    title: str
+    goal_type: GoalType
+    target: float = Field(gt=0)
+    starts_at: AwareDatetime
+    ends_at: AwareDatetime
 
 
 class ActivityAcceptedResponse(BaseModel):
@@ -298,3 +324,74 @@ class SquadMemberResponse(BaseModel):
 
     user_id: uuid.UUID
     display_name: str
+
+
+# Lets a challenge count the whole of the day it is created on, in any time zone.
+MAX_CHALLENGE_BACKDATING = timedelta(days=1)
+MAX_CHALLENGE_LENGTH = timedelta(days=366)
+
+
+class ChallengeCreateRequest(BaseModel):
+    """Goal for a squad to reach together."""
+
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+    # Client-generated, so that a retry does not create a second challenge.
+    challenge_id: UUID4
+    title: Name
+    goal_type: GoalType
+    target: float = Field(gt=0, le=1e9, description="In metres for DISTANCE.")
+    starts_at: AwareDatetime
+    ends_at: AwareDatetime
+
+    @model_validator(mode="after")
+    def check_period(self) -> "ChallengeCreateRequest":
+        """Require a period that is not over and has not long begun."""
+        now = datetime.now(UTC)
+        if self.starts_at < now - MAX_CHALLENGE_BACKDATING:
+            raise ValueError("starts_at must not be more than a day ago")
+        if self.ends_at <= max(self.starts_at, now):
+            raise ValueError("ends_at must be after starts_at and in the future")
+        if self.ends_at - now > MAX_CHALLENGE_LENGTH:
+            raise ValueError("ends_at must be within a year")
+        return self
+
+
+class ChallengeAcceptedResponse(BaseModel):
+    """The challenge was saved and will appear on the scoring service shortly."""
+
+    status: Literal["accepted"] = "accepted"
+    challenge_id: uuid.UUID
+
+
+DeviceTokenString = Annotated[
+    str, StringConstraints(min_length=1, max_length=1000, pattern=r"^[\x21-\x7e]+$")
+]
+
+
+class DeviceRequest(BaseModel):
+    """Firebase registration token of a phone."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    token: DeviceTokenString
+
+
+class MemberSquad(BaseModel):
+    """Squad that a member belongs to."""
+
+    squad_id: uuid.UUID
+    name: str
+
+
+class MemberUpdatedEvent(BaseModel):
+    """MemberUpdatedEvent v1.0.0 matching the JSON Schema contract."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    event_id: uuid.UUID = Field(default_factory=uuid.uuid4)
+    schema_version: Literal["1.0.0"] = "1.0.0"
+    occurred_at: AwareDatetime
+    user_id: uuid.UUID
+    squads: list[MemberSquad]
+    device_tokens: list[str]

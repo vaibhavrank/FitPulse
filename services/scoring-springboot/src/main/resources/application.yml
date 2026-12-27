@@ -6,14 +6,21 @@ spring:
     name: scoring-service
 
   datasource:
-    url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/${POSTGRES_DB:fitquest}?currentSchema=${POSTGRES_SCHEMA:scoring}
+    url: jdbc:postgresql://${POSTGRES_HOST:localhost}:${POSTGRES_PORT:5432}/${POSTGRES_DB:fitquest}?sslmode=${POSTGRES_SSLMODE:prefer}
     username: ${POSTGRES_USER:fitquest_user}
     password: ${POSTGRES_PASSWORD:fitquest_pass}
     driver-class-name: org.postgresql.Driver
     hikari:
+      maximum-pool-size: ${POSTGRES_POOL_SIZE:10}
       data-source-properties:
         # Seconds. Without it, a query in flight when PostgreSQL freezes would block forever.
         socketTimeout: ${POSTGRES_SOCKET_TIMEOUT_SECONDS:30}
+
+  task:
+    scheduling:
+      pool:
+        # Lets the event queue, the alert sender and the streak warnings run side by side.
+        size: 3
 
   jpa:
     open-in-view: false
@@ -21,7 +28,7 @@ spring:
       ddl-auto: validate
     properties:
       hibernate:
-        default_schema: ${POSTGRES_SCHEMA:scoring}
+        default_schema: scoring
         jdbc:
           time_zone: UTC
 
@@ -44,18 +51,28 @@ spring:
         enable.idempotence: true
 
 fitquest:
+  # What carries events here: kafka, or postgres for hosting without Kafka. The ingestion
+  # service needs the same value. The topic and retry settings below apply to both.
+  event-queue: ${EVENT_QUEUE:kafka}
+  queue:
+    poll-interval: ${EVENT_QUEUE_POLL_INTERVAL:PT1S}
   kafka:
     topics:
       activities: ${KAFKA_ACTIVITIES_TOPIC:fitquest.activities}
       activities-dlt: ${KAFKA_ACTIVITIES_DLT_TOPIC:fitquest.activities.DLT}
       territories: ${KAFKA_TERRITORIES_TOPIC:fitquest.territories}
-      territories-dlt: ${KAFKA_TERRITORIES_DLT_TOPIC:fitquest.territories.DLT}
+      challenges: ${KAFKA_CHALLENGES_TOPIC:fitquest.challenges}
+      members: ${KAFKA_MEMBERS_TOPIC:fitquest.members}
+      # Other topics use the name of the topic followed by .DLT.
     retry:
       initial-interval-ms: ${KAFKA_RETRY_INITIAL_INTERVAL_MS:1000}
       multiplier: ${KAFKA_RETRY_MULTIPLIER:2.0}
       max-retries: ${KAFKA_RETRY_MAX_RETRIES:3}
       # Longest wait between attempts while PostgreSQL is down (attempts are unlimited).
       outage-max-interval-ms: ${KAFKA_RETRY_OUTAGE_MAX_INTERVAL_MS:10000}
+  push:
+    # Path of a Firebase service account key. Push notifications are off without it.
+    credentials-file: ${FIREBASE_CREDENTIALS_FILE:}
   admin:
     api-key: ${ADMIN_API_KEY:}
   jwt:

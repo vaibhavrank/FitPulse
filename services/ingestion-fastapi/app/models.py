@@ -113,6 +113,24 @@ class SquadMember(Base):
     )
 
 
+class DeviceToken(Base):
+    """Phone that receives push notifications for the user signed in on it."""
+
+    __tablename__ = "device_tokens"
+    __table_args__ = (
+        Index("idx_device_tokens_user", "user_id"),
+        {"schema": "ingestion"},
+    )
+
+    token: Mapped[str] = mapped_column(String(1000), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("ingestion.users.id", ondelete="CASCADE"), nullable=False
+    )
+    registered_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
+    )
+
+
 class RawActivity(Base):
     """Persisted raw activity submission owned by the ingestion service."""
 

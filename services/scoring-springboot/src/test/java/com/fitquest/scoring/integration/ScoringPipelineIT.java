@@ -6,15 +6,21 @@ import static org.awaitility.Awaitility.await;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fitquest.scoring.config.TestTokens;
+import com.fitquest.scoring.push.PushSender;
+import com.fitquest.scoring.service.NotificationService;
 import com.github.dockerjava.api.DockerClient;
 import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
 import org.apache.kafka.clients.admin.Admin;
 import org.apache.kafka.clients.admin.NewTopic;
@@ -26,13 +32,16 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.SpringBootTest.WebEnvironment;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.boot.test.web.client.TestRestTemplate;
+import org.springframework.context.annotation.Bean;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
@@ -43,6 +52,7 @@ import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.kafka.core.ConsumerFactory;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.util.TestSocketUtils;
@@ -54,6 +64,7 @@ import org.testcontainers.utility.MountableFile;
 
 /** Full consumer flow against real Kafka and PostgreSQL using the production init scripts. */
 @Testcontainers
+@DirtiesContext
 @ExtendWith(OutputCaptureExtension.class)
 @SpringBootTest(
         webEnvironment = WebEnvironment.RANDOM_PORT,
@@ -61,6 +72,8 @@ import org.testcontainers.utility.MountableFile;
             "fitquest.kafka.retry.initial-interval-ms=500",
             "fitquest.kafka.retry.outage-max-interval-ms=500",
             "fitquest.admin.api-key=it",
+            "fitquest.push.interval=PT0.2S",
+            "fitquest.push.territory-wait=2s",
             "fitquest.jwt.secret=" + TestTokens.SECRET,
             // Fail fast so that an outage quickly outlasts the ordinary retry limit.
             "spring.datasource.hikari.connection-timeout=1000",
@@ -72,6 +85,8 @@ class ScoringPipelineIT {
     private static final String DLT = "fitquest.activities.DLT";
     private static final String TERRITORIES = "fitquest.territories";
     private static final String TERRITORIES_DLT = "fitquest.territories.DLT";
+    private static final String CHALLENGES = "fitquest.challenges";
+    private static final String MEMBERS = "fitquest.members";
     private static final Duration TIMEOUT = Duration.ofSeconds(20);
 
     @Container
@@ -93,8 +108,9 @@ class ScoringPipelineIT {
     @Autowired private ConsumerFactory<String, String> consumerFactory;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private TestRestTemplate rest;
+    @Autowired private NotificationService notificationService;
 
-    private String squadId;
+    String squadId;
     private String userId;
 
     @DynamicPropertySource
@@ -106,7 +122,9 @@ class ScoringPipelineIT {
                                     new NewTopic(TOPIC, 3, (short) 1),
                                     new NewTopic(DLT, 1, (short) 1),
                                     new NewTopic(TERRITORIES, 3, (short) 1),
-                                    new NewTopic(TERRITORIES_DLT, 1, (short) 1)))
+                                    new NewTopic(TERRITORIES_DLT, 1, (short) 1),
+                                    new NewTopic(CHALLENGES, 3, (short) 1),
+                                    new NewTopic(MEMBERS, 3, (short) 1)))
                     .all()
                     .get(30, TimeUnit.SECONDS);
         }
@@ -120,6 +138,8 @@ class ScoringPipelineIT {
     void newSquad() {
         squadId = UUID.randomUUID().toString();
         userId = UUID.randomUUID().toString();
+        // All tests claim areas in the same place.
+        jdbc.update("DELETE FROM scoring.territories");
         // The default HttpURLConnection client throws on a 401 response to a POST.
         rest.getRestTemplate().setRequestFactory(new JdkClientHttpRequestFactory());
     }
@@ -261,7 +281,7 @@ class ScoringPipelineIT {
                 stopPostgres();
             }
             awaitAttemptBeyondRetryLimit(output, eventId);
-            assertThat(dltRecordsForSquad()).isEmpty();
+            assertNoDeadLettersDuringOutage();
         } finally {
             if (frozen) {
                 docker().unpauseContainerCmd(POSTGRES.getContainerId()).exec();
@@ -294,6 +314,172 @@ class ScoringPipelineIT {
         claim(rival, "H3_b", "2026-12-20T08:00:00Z");
         assertThat(controllers()).containsOnly(entry("H3_a", rival), entry("H3_b", squadId));
         assertThat(leaderboard().get("territories_controlled").asInt()).isEqualTo(1);
+    }
+
+    @Test
+    void challengesCountActivitiesByWhenTheyHappenedAndCompleteOnce() throws Exception {
+        // Scored before the challenge arrives, but inside its period.
+        String early = activity(400, "2026-12-20T10:00:00Z");
+        activity(400, "2026-12-19T23:59:59Z");
+        activity(400, "2026-12-22T00:00:00Z");
+        String challengeId = challenge("XP", 1000);
+        assertThat(challenge().get("progress").asDouble()).isEqualTo(400);
+        assertThat(challenge().get("completed_at").isNull()).isTrue();
+
+        send(early, event(early, 400, "2026-12-20T10:00:00Z", "1.0.0"));
+        activity(300, "2026-12-21T09:00:00Z");
+        assertThat(challenge().get("progress").asDouble()).isEqualTo(700);
+
+        activity(300, "2026-12-20T08:00:00Z");
+        JsonNode completed = challenge();
+        assertThat(completed.get("challenge_id").asText()).isEqualTo(challengeId);
+        assertThat(completed.get("progress").asDouble()).isEqualTo(1000);
+        // The late activity completed it, but the target was reached by the last one in time.
+        assertThat(completed.get("completed_at").asText()).startsWith("2026-12-21T09:00:00");
+
+        activity(50, "2026-12-20T07:00:00Z");
+        assertThat(challenge().get("progress").asDouble()).isEqualTo(1050);
+        assertThat(challenge().get("completed_at")).isEqualTo(completed.get("completed_at"));
+    }
+
+    @ParameterizedTest
+    @CsvSource({"DISTANCE, 2000", "ACTIVITIES, 2"})
+    void aChallengeForANewSquadCompletesAtItsTarget(String goalType, double target)
+            throws Exception {
+        challenge(goalType, target);
+        assertThat(challenge().get("progress").asDouble()).isZero();
+        activity(1, "2026-12-20T10:00:00Z");
+        assertThat(challenge().get("completed_at").isNull()).isTrue();
+        activity(1, "2026-12-20T11:00:00Z");
+        assertThat(challenge().get("progress").asDouble()).isEqualTo(target);
+        assertThat(challenge().get("completed_at").asText()).startsWith("2026-12-20T11:00:00");
+    }
+
+    /** Score a 1 km activity and wait for it. */
+    private String activity(int xp, String occurredAt) throws Exception {
+        String eventId = UUID.randomUUID().toString();
+        send(eventId, event(eventId, xp, occurredAt, "1.0.0"));
+        awaitProcessed(eventId);
+        return eventId;
+    }
+
+    /** Create a challenge for 20 and 21 December and wait for it. */
+    private String challenge(String goalType, double target) throws Exception {
+        return challenge(goalType, target, "2026-12-20T00:00:00Z", "2026-12-22T00:00:00Z");
+    }
+
+    private String challenge(String goalType, double target, String startsAt, String endsAt)
+            throws Exception {
+        String eventId = UUID.randomUUID().toString();
+        String event =
+                """
+                {"event_id":"%s","schema_version":"1.0.0","occurred_at":"2026-12-20T00:00:00Z",\
+                "user_id":"%s","squad_id":"%s","title":"Weekend","goal_type":"%s","target":%s,\
+                "starts_at":"%s","ends_at":"%s"}\
+                """
+                        .formatted(eventId, userId, squadId, goalType, target, startsAt, endsAt);
+        send(CHALLENGES, squadId, eventId, event);
+        send(CHALLENGES, squadId, eventId, event);
+        awaitProcessed(eventId);
+        return eventId;
+    }
+
+    /** The squad's only challenge. */
+    private JsonNode challenge() {
+        JsonNode challenges = get("/api/v1/challenges/" + squadId).getBody();
+        assertThat(challenges).hasSize(1);
+        return challenges.get(0);
+    }
+
+    @Test
+    void alertsGoOnceToThePhonesOfTheSquadAndOldNewsIsSkipped() throws Exception {
+        String now = Instant.now().toString();
+        String lastWeek = Instant.now().minus(Duration.ofDays(7)).toString();
+        String phone = "phone-" + squadId;
+        member(userId, Instant.now(), squadId, phone);
+        // Older news about the member arrives late and must not remove the phone.
+        member(userId, Instant.now().minusSeconds(60), squadId, "old-" + phone);
+
+        for (int i = 0; i < 3; i++) {
+            claim(squadId, "H3_" + i + squadId, lastWeek);
+            claim(UUID.randomUUID().toString(), "H3_" + i + squadId, now);
+        }
+        claim(squadId, "H3_old" + squadId, "2026-12-01T10:00:00Z");
+        claim(UUID.randomUUID().toString(), "H3_old" + squadId, "2026-12-02T10:00:00Z");
+        // Completed three weeks ago by a workout that only arrives now.
+        challenge("ACTIVITIES", 1, "2026-12-01T00:00:00Z", "2026-12-03T00:00:00Z");
+        activity(1, "2026-12-02T10:00:00Z");
+        challenge("ACTIVITIES", 1, lastWeek, Instant.now().plusSeconds(600).toString());
+        activity(1, now);
+
+        await().atMost(TIMEOUT).until(() -> alerts(phone).size() == 2);
+        // Time for a repeated or unwanted alert to appear.
+        Thread.sleep(3000);
+        assertThat(alerts(phone))
+                .containsExactlyInAnyOrder(
+                        "Dawn Run: Challenge completed: Weekend",
+                        "Dawn Run: You lost 3 territories."
+                                + " Go around the area again to take it back.");
+    }
+
+    @Test
+    void squadsAreWarnedOnceAboutAStreakThatEndsToday() throws Exception {
+        String phone = "phone-" + squadId;
+        member(userId, Instant.now(), squadId, phone);
+        LocalDate today = LocalDate.now(ZoneOffset.UTC);
+        activity(1, today.minusDays(2) + "T10:00:00Z");
+        activity(1, today.minusDays(1) + "T10:00:00Z");
+
+        notificationService.warnAboutStreaks();
+        notificationService.warnAboutStreaks();
+
+        await().atMost(TIMEOUT).until(() -> !alerts(phone).isEmpty());
+        Thread.sleep(1000);
+        assertThat(alerts(phone))
+                .containsExactly(
+                        "Dawn Run: Record a workout before midnight UTC to keep your"
+                                + " 2-day streak.");
+    }
+
+    /** Announce a member with one squad and one phone, and wait for it. */
+    private void member(String user, Instant occurredAt, String squad, String phone)
+            throws Exception {
+        String event =
+                """
+                {"event_id":"%s","schema_version":"1.0.0","occurred_at":"%s","user_id":"%s",\
+                "squads":[{"squad_id":"%s","name":"Dawn Run"}],"device_tokens":["%s"]}\
+                """
+                        .formatted(UUID.randomUUID(), occurredAt, user, squad, phone);
+        send(MEMBERS, user, "member", event);
+        await().atMost(TIMEOUT)
+                .until(() ->
+                        jdbc.queryForObject(
+                                        "SELECT count(*) FROM scoring.member_devices"
+                                                + " WHERE user_id = ?::uuid",
+                                        Integer.class,
+                                        user)
+                                == 1);
+    }
+
+    private List<String> alerts(String phone) {
+        return SENT.stream().filter(sent -> sent.phone().equals(phone)).map(Sent::text).toList();
+    }
+
+    private record Sent(String phone, String text) {}
+
+    private static final List<Sent> SENT = new CopyOnWriteArrayList<>();
+
+    /** Stands in for Firebase. */
+    @TestConfiguration
+    static class RecordingPush {
+
+        @Bean
+        PushSender pushSender() {
+            return (title, body, tokens) -> {
+                tokens.forEach(token -> SENT.add(new Sent(token, title + ": " + body)));
+                return List.of();
+            };
+        }
     }
 
     @Test
@@ -331,6 +517,10 @@ class ScoringPipelineIT {
         return controllers;
     }
 
+    void assertNoDeadLettersDuringOutage() {
+        assertThat(dltRecordsForSquad()).isEmpty();
+    }
+
     private static DockerClient docker() {
         return POSTGRES.getDockerClient();
     }
@@ -347,7 +537,7 @@ class ScoringPipelineIT {
     }
 
     /** Ordinary failures are dead-lettered on attempt 4, so attempt 6 proves scoring is waiting. */
-    private void awaitAttemptBeyondRetryLimit(CapturedOutput output, String eventId) {
+    void awaitAttemptBeyondRetryLimit(CapturedOutput output, String eventId) {
         await().atMost(Duration.ofSeconds(60))
                 .until(() ->
                         output.getOut()
@@ -369,7 +559,7 @@ class ScoringPipelineIT {
         send(TOPIC, squadId, eventId, payload);
     }
 
-    private void send(String topic, String key, String eventId, String payload) throws Exception {
+    void send(String topic, String key, String eventId, String payload) throws Exception {
         ProducerRecord<String, String> record = new ProducerRecord<>(topic, key, payload);
         record.headers().add("event_id", eventId.getBytes(StandardCharsets.UTF_8));
         kafkaTemplate.send(record).get(10, TimeUnit.SECONDS);
@@ -426,7 +616,7 @@ class ScoringPipelineIT {
         return recordsForSquad(DLT);
     }
 
-    private List<ConsumerRecord<String, String>> recordsForSquad(String dlt) {
+    List<ConsumerRecord<String, String>> recordsForSquad(String dlt) {
         TopicPartition partition = new TopicPartition(dlt, 0);
         List<ConsumerRecord<String, String>> found = new ArrayList<>();
         try (Consumer<String, String> consumer =

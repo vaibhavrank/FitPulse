@@ -10,6 +10,7 @@ import com.fitquest.scoring.repository.TerritoryRepository;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Limit;
@@ -27,14 +28,17 @@ public class TerritoryService {
 
     private final ProcessedEventRepository processedEventRepository;
     private final TerritoryRepository territoryRepository;
+    private final NotificationService notificationService;
     private final ObjectMapper objectMapper;
 
     public TerritoryService(
             ProcessedEventRepository processedEventRepository,
             TerritoryRepository territoryRepository,
+            NotificationService notificationService,
             ObjectMapper objectMapper) {
         this.processedEventRepository = processedEventRepository;
         this.territoryRepository = territoryRepository;
+        this.notificationService = notificationService;
         this.objectMapper = objectMapper;
     }
 
@@ -50,6 +54,7 @@ public class TerritoryService {
         // The ring repeats its first point at the end.
         List<List<Double>> boundary = event.polygonCoordinates();
         List<List<Double>> corners = boundary.subList(0, boundary.size() - 1);
+        UUID previous = territoryRepository.lockAndFindController(event.territoryId());
         boolean controls =
                 territoryRepository.claim(
                                 event.territoryId(),
@@ -60,6 +65,9 @@ public class TerritoryService {
                                 average(corners, 0),
                                 average(corners, 1))
                         == 1;
+        if (controls && previous != null && !previous.equals(event.squadId())) {
+            notificationService.territoryLost(previous, event.eventId(), claimedAt);
+        }
         processedEventRepository.save(
                 new ProcessedEvent(
                         event.eventId(),

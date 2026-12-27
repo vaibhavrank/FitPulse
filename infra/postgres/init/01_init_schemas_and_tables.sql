@@ -3,8 +3,6 @@
 -- Week 1 Initial Database Schema & Table Definitions
 -- ============================================================================
 
-CREATE EXTENSION IF NOT EXISTS "uuid-ossp";
-
 -- Logical Bounded Context Schemas
 CREATE SCHEMA IF NOT EXISTS ingestion;
 CREATE SCHEMA IF NOT EXISTS scoring;
@@ -61,7 +59,7 @@ CREATE INDEX IF NOT EXISTS idx_squad_member_stats_ranking
 -- ============================================================================
 
 CREATE TABLE IF NOT EXISTS ingestion.outbox_events (
-    id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     aggregate_type VARCHAR(100) NOT NULL,
     aggregate_id UUID NOT NULL,
     event_type VARCHAR(100) NOT NULL,

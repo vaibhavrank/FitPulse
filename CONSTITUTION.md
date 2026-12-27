@@ -5,7 +5,7 @@
    - **Ingestion Plane (Python 3.11+ / FastAPI):** Responsible strictly for low-latency I/O, JWT auth verification, Pydantic v2 payload validation, transactional persistence of raw activities, and publishing domain events to Kafka. Never perform heavy leaderboard aggregations or cross-squad calculations here.
    - **Processing & Query Plane (Java 21 / Spring Boot 3.3+):** Responsible strictly for consuming Kafka events, enforcing idempotency, computing XP/streaks/leaderboards/territory control, triggering FCM alerts, and serving read-optimized CQRS query endpoints.
 2. **Event-Driven & Asynchronous by Default:**
-   - Inter-service communication occurs **exclusively** via Apache Kafka (KRaft mode). Synchronous HTTP calls between FastAPI and Spring Boot are strictly prohibited.
+   - Inter-service communication occurs **exclusively** via Apache Kafka (KRaft mode). Hosting without Kafka uses the `queue.events` table instead, with the same ordering, retry and dead-letter rules ([hosting](docs/hosting.md)). Synchronous HTTP calls between FastAPI and Spring Boot are strictly prohibited.
 3. **At-Least-Once Delivery + Idempotent Consumption:**
    - Producers guarantee at-least-once delivery (via Transactional Outbox / durable writes).
    - Consumers guarantee effective-once state mutations by checking and recording every `event_id` inside a local `@Transactional` boundary (`processed_events` table) before mutating domain state.

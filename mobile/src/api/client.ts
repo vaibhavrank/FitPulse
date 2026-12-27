@@ -24,6 +24,9 @@ export interface TokenStorage {
   save(tokens: Tokens | null): Promise<void>;
 }
 
+/** Free hosting stops idle servers, and starting them again can take over a minute. */
+export const SERVER_START_MS = 150_000;
+
 interface RequestOptions {
   method?: 'GET' | 'POST';
   body?: unknown;
@@ -97,7 +100,7 @@ export class ApiClient {
 
   private async send(
     url: string,
-    { method = 'GET', body, timeoutMs = 20_000 }: RequestOptions,
+    { method = 'GET', body, timeoutMs = SERVER_START_MS }: RequestOptions,
     tokens: Tokens | null,
   ): Promise<Response> {
     const abort = new AbortController();

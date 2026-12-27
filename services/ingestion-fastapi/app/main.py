@@ -9,14 +9,24 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.config import Settings, get_settings
 from app.db import get_session_factory
 from app.outbox_worker import OutboxWorker
-from app.producer import KafkaProducerWrapper
-from app.routers import activities, auth, health, squads
+from app.producer import EventPublisher, KafkaProducerWrapper
+from app.queue_publisher import PostgresQueuePublisher
+from app.routers import activities, auth, challenges, devices, health, squads
+
+
+def create_publisher(
+    settings: Settings, session_factory: sessionmaker[Session]
+) -> EventPublisher:
+    """Connect to whatever carries events to the scoring service."""
+    if settings.event_queue == "postgres":
+        return PostgresQueuePublisher(session_factory)
+    return KafkaProducerWrapper(settings=settings)
 
 
 def create_app(
     *,
     settings: Settings | None = None,
-    producer: KafkaProducerWrapper | None = None,
+    producer: EventPublisher | None = None,
     session_factory: sessionmaker[Session] | None = None,
 ) -> FastAPI:
     """Create and configure the FastAPI ingestion application."""
@@ -25,8 +35,8 @@ def create_app(
     @asynccontextmanager
     async def lifespan(application: FastAPI) -> AsyncIterator[None]:
         resolved_factory = session_factory or get_session_factory()
-        resolved_producer = producer or KafkaProducerWrapper(
-            settings=resolved_settings
+        resolved_producer = producer or create_publisher(
+            resolved_settings, resolved_factory
         )
         outbox_worker = OutboxWorker(
             producer=resolved_producer,
@@ -55,6 +65,8 @@ def create_app(
     application.include_router(auth.router)
     application.include_router(squads.router)
     application.include_router(activities.router)
+    application.include_router(challenges.router)
+    application.include_router(devices.router)
     return application
 
 

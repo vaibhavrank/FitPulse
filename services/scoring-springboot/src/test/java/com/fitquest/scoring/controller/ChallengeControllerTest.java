@@ -7,6 +7,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.fitquest.scoring.config.TestTokens;
 import com.fitquest.scoring.dto.SquadChallengeProgressResponse;
+import com.fitquest.scoring.service.ChallengeService;
 import com.fitquest.scoring.service.LeaderboardQueryService;
 import com.fitquest.scoring.service.SquadNotFoundException;
 import java.time.LocalDate;
@@ -29,6 +30,7 @@ class ChallengeControllerTest {
     @Autowired private MockMvc mockMvc;
 
     @MockBean private LeaderboardQueryService leaderboardQueryService;
+    @MockBean private ChallengeService challengeService;
 
     @Test
     void returnsSquadChallengeProgress() throws Exception {

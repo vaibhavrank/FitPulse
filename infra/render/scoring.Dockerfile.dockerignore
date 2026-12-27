@@ -1,0 +1,4 @@
+*
+!infra/postgres/init
+!services/scoring-springboot/pom.xml
+!services/scoring-springboot/src

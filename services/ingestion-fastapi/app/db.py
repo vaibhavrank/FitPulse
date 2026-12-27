@@ -11,12 +11,14 @@ from app.config import Settings, get_settings
 
 
 def create_db_engine(settings: Settings | None = None) -> Engine:
-    """Create a SQLAlchemy engine configured for the ingestion schema."""
+    """Create a SQLAlchemy engine from the settings."""
     resolved = settings or get_settings()
     return create_engine(
         resolved.database_url,
         pool_pre_ping=True,
-        connect_args={"options": f"-csearch_path={resolved.postgres_schema},public"},
+        pool_size=resolved.postgres_pool_size,
+        max_overflow=resolved.postgres_max_overflow,
+        connect_args={"sslmode": resolved.postgres_sslmode},
     )
 
 

@@ -25,16 +25,19 @@ public class ActivityScoringService {
     private final SquadLeaderboardRepository squadLeaderboardRepository;
     private final SquadMemberStatsRepository squadMemberStatsRepository;
     private final StreakCalculator streakCalculator;
+    private final ChallengeService challengeService;
 
     public ActivityScoringService(
             ProcessedEventRepository processedEventRepository,
             SquadLeaderboardRepository squadLeaderboardRepository,
             SquadMemberStatsRepository squadMemberStatsRepository,
-            StreakCalculator streakCalculator) {
+            StreakCalculator streakCalculator,
+            ChallengeService challengeService) {
         this.processedEventRepository = processedEventRepository;
         this.squadLeaderboardRepository = squadLeaderboardRepository;
         this.squadMemberStatsRepository = squadMemberStatsRepository;
         this.streakCalculator = streakCalculator;
+        this.challengeService = challengeService;
     }
 
     /**
@@ -96,7 +99,10 @@ public class ActivityScoringService {
         memberStats.setUpdatedAt(nowUtc);
         squadMemberStatsRepository.save(memberStats);
 
-        // 3. Record event_id in processed_events at the end of the transaction.
+        // 3. Count towards challenges, while holding the leaderboard row updated above.
+        challengeService.countActivity(event);
+
+        // 4. Record event_id in processed_events at the end of the transaction.
         ProcessedEvent processedEvent =
                 new ProcessedEvent(
                         event.eventId(),

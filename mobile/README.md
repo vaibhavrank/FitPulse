@@ -2,7 +2,28 @@
 
 Records workouts with GPS, keeps them on the phone, and sends them when there is a connection. Built with Expo and React Native.
 
-## Run it
+## Install it
+
+No Android tools are needed to build the app, because GitHub builds it:
+
+1. Open [Android APK](https://github.com/vaibhavrank/FitPulse/actions/workflows/android-apk.yml) on GitHub and select **Run workflow**. Keep the addresses if your phone connects by USB. For [the hosted version](../docs/hosting.md), enter its two `https` addresses, and skip step 3: the APK can be installed on the phone directly.
+2. When the run finishes, download `FitPulse` from its **Artifacts** and unzip it.
+3. Start the [backend](../README.md#run-it-locally), connect the phone with USB debugging on, and run:
+
+```bash
+adb install -r app-release.apk
+adb reverse tcp:8000 tcp:8000 && adb reverse tcp:8080 tcp:8080
+```
+
+Repeat the `adb reverse` commands each time you reconnect the cable. Workouts recorded without it wait on the phone.
+
+`-r` updates an installed copy and keeps its workouts. Increase `versionCode` in `app.config.ts` for every release.
+
+For alerts, first save the contents of `google-services.json` as the repository secret `GOOGLE_SERVICES_JSON`. The backend needs its own key, described in [Set up alerts](#set-up-alerts).
+
+**This build is for testing.** It is signed with the debug key that every Expo project shares, so anyone could make an update that a phone accepts. Before giving the app to other people, sign it with a private key of your own and use `https` addresses.
+
+## Change it
 
 You need Node 22.13 or later, Android Studio with an emulator or a phone in USB debugging mode, and the [backend running](../README.md#run-it-locally). The app does not run in Expo Go, because Expo Go cannot record in the background.
 
@@ -29,6 +50,19 @@ The app allows unencrypted `http` only when one of these addresses uses it. Use 
 
 On an emulator, play a route under *Extended controls > Location*.
 
+## Set up alerts
+
+The app and backend work without this, but send no push notifications. Both files below must come from the same Firebase project.
+
+1. Create a project in the [Firebase console](https://console.firebase.google.com/), and add an Android app with the package name `com.vaibhavrank.fitpulse`.
+2. Download `google-services.json` and put it in `mobile/`. Build the app again with `npm run android`, or see [Install it](#install-it) to have GitHub build it.
+3. Under *Project settings > Service accounts*, generate a private key. Save it as `secrets/firebase.json` in the repository's main folder.
+4. Set `FIREBASE_CREDENTIALS_FILE=/run/fitpulse-secrets/firebase.json` in `.env`, and run `docker compose up -d --build`. The log of `scoring-springboot` says "Push notifications are on".
+
+The private key lets anyone send alerts to your users. Git ignores both files; never share the key.
+
+To see an alert, sign in, allow notifications, and complete a challenge with a target of one workout. An emulator needs a system image with Google Play.
+
 ## How it works
 
 | Path | Contents |
@@ -38,6 +72,7 @@ On an emulator, play a route under *Extended controls > Location*.
 | `src/sync/` | The queue: sends waiting workouts and removes them only after the server has answered |
 | `src/api/` | API client, with token renewal |
 | `src/store/` | Redux state for sign-in and sync |
+| `src/push/` | Registers the phone for alerts at sign-in and removes it at sign-out |
 | `src/map/` | Routes and territories on an OpenStreetMap map. A route is drawn offline too; the map images need a connection. |
 
 ## Test it

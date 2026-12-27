@@ -27,6 +27,20 @@ export interface Leaderboard {
   members: { rank: number; user_id: string; total_xp: number; activities_count: number }[];
 }
 
+export type GoalType = 'DISTANCE' | 'XP' | 'ACTIVITIES';
+
+/** Squad goal; distances are in metres. */
+export interface Challenge {
+  challenge_id: string;
+  title: string;
+  goal_type: GoalType;
+  target: number;
+  progress: number;
+  starts_at: string;
+  ends_at: string;
+  completed_at: string | null;
+}
+
 /** Part of the map, in degrees. */
 export interface MapBox {
   west: number;
@@ -76,6 +90,9 @@ export class FitPulseApi {
     if (token) await this.post('/auth/logout', { refresh_token: token }).catch(() => {});
   }
 
+  registerPhone = (token: string) => this.post<void>('/devices/register', { token });
+  unregisterPhone = (token: string) => this.post<void>('/devices/unregister', { token });
+
   squads = () => this.get<Squad[]>('/squads');
   createSquad = (name: string) => this.post<Squad>('/squads', { name });
   joinSquad = (code: string) => this.post<Squad>('/squads/join', { invite_code: code });
@@ -99,6 +116,17 @@ export class FitPulseApi {
     }
   }
 
+  challenges(squadId: string): Promise<Challenge[]> {
+    return this.client.request<Challenge[]>(`${this.scoringUrl}/api/v1/challenges/${squadId}`);
+  }
+
+  async createChallenge(
+    squadId: string,
+    challenge: Omit<Challenge, 'progress' | 'completed_at'>,
+  ): Promise<void> {
+    await this.post(`/squads/${squadId}/challenges`, challenge);
+  }
+
   territories({ west, south, east, north }: MapBox): Promise<Territory[]> {
     return this.client.request<Territory[]>(
       `${this.scoringUrl}/api/v1/territories?west=${west}&south=${south}&east=${east}&north=${north}`,
@@ -108,7 +136,7 @@ export class FitPulseApi {
   async sync(activities: SyncItem[]): Promise<SyncResult[]> {
     const response = await this.client.request<{ results: SyncResult[] }>(
       `${this.apiUrl}/api/v1/activities/sync`,
-      { method: 'POST', body: { activities }, timeoutMs: 60_000 },
+      { method: 'POST', body: { activities } },
     );
     return response.results;
   }

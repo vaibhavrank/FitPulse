@@ -38,10 +38,7 @@ class KafkaErrorHandlingConfigTest {
         KafkaTemplate<String, String> kafkaTemplate = mock(KafkaTemplate.class);
         DeadLetterPublishingRecoverer recoverer =
                 config.deadLetterPublishingRecoverer(
-                        kafkaTemplate,
-                        "fitquest.activities.DLT",
-                        "fitquest.territories",
-                        "fitquest.territories.DLT");
+                        kafkaTemplate, "fitquest.activities", "fitquest.activities.DLT");
         DefaultErrorHandler errorHandler =
                 config.commonErrorHandler(recoverer, 1000L, 2.0, 3, 10000L);
 
@@ -73,10 +70,7 @@ class KafkaErrorHandlingConfigTest {
 
         DeadLetterPublishingRecoverer recoverer =
                 config.deadLetterPublishingRecoverer(
-                        kafkaTemplate,
-                        "fitquest.activities.DLT",
-                        "fitquest.territories",
-                        "fitquest.territories.DLT");
+                        kafkaTemplate, "fitquest.activities", "fitquest.activities.DLT");
 
         ConsumerRecord<String, String> record =
                 new ConsumerRecord<>(
@@ -117,10 +111,7 @@ class KafkaErrorHandlingConfigTest {
 
         DeadLetterPublishingRecoverer recoverer =
                 config.deadLetterPublishingRecoverer(
-                        kafkaTemplate,
-                        "fitquest.activities.DLT",
-                        "fitquest.territories",
-                        "fitquest.territories.DLT");
+                        kafkaTemplate, "fitquest.activities", "fitquest.activities.DLT");
         DefaultErrorHandler errorHandler =
                 config.commonErrorHandler(recoverer, 1000L, 2.0, 3, 10000L);
 
@@ -151,10 +142,7 @@ class KafkaErrorHandlingConfigTest {
         DefaultErrorHandler errorHandler =
                 config.commonErrorHandler(
                         config.deadLetterPublishingRecoverer(
-                                kafkaTemplate,
-                                "fitquest.activities.DLT",
-                                "fitquest.territories",
-                                "fitquest.territories.DLT"),
+                                kafkaTemplate, "fitquest.activities", "fitquest.activities.DLT"),
                         1L,
                         1.0,
                         3,

@@ -1,5 +1,6 @@
 """Integration tests against real PostgreSQL using the production init scripts."""
 
+import json
 import uuid
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
@@ -8,16 +9,17 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from httpx import Response
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session, sessionmaker
 from testcontainers.community.postgres import PostgresContainer
 
 from app.config import Settings
 from app.db import create_db_engine
-from app.main import create_app
+from app.main import create_app, create_publisher
 from app.models import ActivityRoute, OutboxEvent, OutboxStatus, RawActivity
 from app.outbox_worker import OUTBOX_LOCK_ID, OutboxWorker
-from app.producer import KafkaProducerWrapper
+from app.producer import KafkaProducerWrapper, OutboundEvent
+from app.queue_publisher import PostgresQueuePublisher
 from tests.conftest import InMemoryKafkaProducer, create_squad, sign_up
 
 pytestmark = pytest.mark.integration
@@ -202,3 +204,65 @@ def test_only_one_worker_publishes_at_a_time(
         assert worker.process_pending_once() == 0
 
     assert worker.process_pending_once() == 1
+
+
+def test_events_reach_the_postgres_queue_in_order_without_kafka(
+    settings: Settings, session_factory: sessionmaker[Session]
+) -> None:
+    hosted = settings.model_copy(update={"event_queue": "postgres"})
+    publisher = create_publisher(hosted, session_factory)
+    app = create_app(
+        settings=hosted, producer=publisher, session_factory=session_factory
+    )
+    worker = OutboxWorker(publisher, session_factory, hosted)
+    with TestClient(app) as client:
+        client.headers.update(sign_up(client))
+        squad_id = create_squad(client, {})["id"]
+        while worker.process_pending_once():
+            pass
+        with session_factory() as session, session.begin():
+            session.execute(text("DELETE FROM queue.events"))
+
+        event_ids = [str(uuid.uuid4()) for _ in range(3)]
+        for event_id in event_ids:
+            response = client.post(
+                "/api/v1/activities/complete",
+                json={
+                    "event_id": event_id,
+                    "squad_id": squad_id,
+                    "activity_type": "RUN",
+                    "distance_meters": 1000,
+                    "duration_seconds": 300,
+                    "occurred_at": "2026-12-20T10:00:00Z",
+                },
+            )
+            assert response.status_code == 202
+        while worker.process_pending_once():
+            pass
+        assert client.get("/health").json()["checks"]["kafka"] == "up"
+
+    with session_factory() as session:
+        rows = session.execute(text("SELECT * FROM queue.events ORDER BY id")).all()
+    assert [json.loads(row.payload)["event_id"] for row in rows] == event_ids
+    assert [row.headers["event_id"] for row in rows] == event_ids
+    assert {(row.topic, row.event_key) for row in rows} == {
+        ("fitquest.activities", squad_id)
+    }
+
+
+def test_one_invalid_event_does_not_keep_others_out_of_the_postgres_queue(
+    session_factory: sessionmaker[Session],
+) -> None:
+    headers = {"trace_id": "t", "correlation_id": "c", "event_id": "e"}
+    good = OutboundEvent("test.topic", "squad", {"n": 1}, headers)
+    bad = OutboundEvent("test.topic", "", {"n": 2}, headers)
+
+    outcomes = PostgresQueuePublisher(session_factory).publish_batch([bad, good])
+
+    assert isinstance(outcomes[0], ValueError)
+    assert outcomes[1] is None
+    with session_factory() as session:
+        payloads = session.scalars(
+            text("SELECT payload FROM queue.events WHERE topic = 'test.topic'")
+        ).all()
+    assert payloads == ['{"n":1}']

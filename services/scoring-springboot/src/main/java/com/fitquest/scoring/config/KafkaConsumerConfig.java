@@ -54,20 +54,18 @@ public class KafkaConsumerConfig {
     @Bean
     public DeadLetterPublishingRecoverer deadLetterPublishingRecoverer(
             KafkaTemplate<String, String> kafkaTemplate,
+            @Value("${fitquest.kafka.topics.activities:fitquest.activities}")
+                    String activitiesTopic,
             @Value("${fitquest.kafka.topics.activities-dlt:fitquest.activities.DLT}")
-                    String activitiesDlt,
-            @Value("${fitquest.kafka.topics.territories:fitquest.territories}")
-                    String territoriesTopic,
-            @Value("${fitquest.kafka.topics.territories-dlt:fitquest.territories.DLT}")
-                    String territoriesDlt) {
+                    String activitiesDlt) {
         DeadLetterPublishingRecoverer recoverer =
                 new DeadLetterPublishingRecoverer(
                         kafkaTemplate,
                         (record, ex) ->
                                 new TopicPartition(
-                                        record.topic().equals(territoriesTopic)
-                                                ? territoriesDlt
-                                                : activitiesDlt,
+                                        record.topic().equals(activitiesTopic)
+                                                ? activitiesDlt
+                                                : record.topic() + ".DLT",
                                         0));
         recoverer.setVerifyPartition(false);
         return recoverer;
@@ -107,11 +105,14 @@ public class KafkaConsumerConfig {
     @Bean
     public ConcurrentKafkaListenerContainerFactory<String, String> kafkaListenerContainerFactory(
             ConsumerFactory<String, String> consumerFactory,
-            CommonErrorHandler commonErrorHandler) {
+            CommonErrorHandler commonErrorHandler,
+            @Value("${fitquest.event-queue:kafka}") String eventQueue) {
         ConcurrentKafkaListenerContainerFactory<String, String> factory =
                 new ConcurrentKafkaListenerContainerFactory<>();
         factory.setConsumerFactory(consumerFactory);
         factory.setCommonErrorHandler(commonErrorHandler);
+        // Without Kafka, PostgresQueueConsumer passes events to the same consumers.
+        factory.setAutoStartup(eventQueue.equals("kafka"));
         factory.getContainerProperties().setAckMode(ContainerProperties.AckMode.RECORD);
         return factory;
     }

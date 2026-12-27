@@ -7,7 +7,8 @@ from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 
-from app.dependencies import CurrentUserId, DbSession
+from app.dependencies import AppSettings, CurrentUserId, DbSession
+from app.member_updates import announce_new_squad
 from app.models import Squad, SquadMember, User
 from app.schemas import (
     SquadCreateRequest,
@@ -29,7 +30,10 @@ def _to_response(squad: Squad) -> SquadResponse:
 
 @router.post("", response_model=SquadResponse, status_code=status.HTTP_201_CREATED)
 def create_squad(
-    payload: SquadCreateRequest, user_id: CurrentUserId, db: DbSession
+    payload: SquadCreateRequest,
+    user_id: CurrentUserId,
+    db: DbSession,
+    settings: AppSettings,
 ) -> SquadResponse:
     """Create a squad with the signed-in user as its first member."""
     squad = Squad(
@@ -42,6 +46,7 @@ def create_squad(
     db.add(squad)
     db.flush()
     db.add(SquadMember(user_id=user_id, squad_id=squad.id))
+    announce_new_squad(db, user_id, settings)
     db.commit()
     return _to_response(squad)
 
@@ -60,7 +65,10 @@ def list_my_squads(user_id: CurrentUserId, db: DbSession) -> list[SquadResponse]
 
 @router.post("/join", response_model=SquadResponse)
 def join_squad(
-    payload: SquadJoinRequest, user_id: CurrentUserId, db: DbSession
+    payload: SquadJoinRequest,
+    user_id: CurrentUserId,
+    db: DbSession,
+    settings: AppSettings,
 ) -> SquadResponse:
     """Join a squad by invite code; joining again changes nothing."""
     squad = db.scalar(
@@ -75,6 +83,8 @@ def join_squad(
     if db.get(SquadMember, (user_id, squad.id)) is None:
         db.add(SquadMember(user_id=user_id, squad_id=squad.id))
         try:
+            db.flush()
+            announce_new_squad(db, user_id, settings)
             db.commit()
         except IntegrityError:
             # A simultaneous request from the same user joined first.

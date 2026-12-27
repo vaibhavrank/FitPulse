@@ -1,11 +1,21 @@
 import * as Network from 'expo-network';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, AppState, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  ActivityIndicator,
+  AppState,
+  KeyboardAvoidingView,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { Provider } from 'react-redux';
 
+import { servers } from './src/api';
 import { styles as ui } from './src/components/ui';
+import { phone } from './src/push';
 import { HistoryScreen } from './src/screens/HistoryScreen';
 import { MapScreen } from './src/screens/MapScreen';
 import { RecordScreen } from './src/screens/RecordScreen';
@@ -29,10 +39,30 @@ export default function App() {
       <SafeAreaProvider>
         <SafeAreaView style={styles.app}>
           <StatusBar style="dark" />
+          <StartingNotice />
           <Root />
         </SafeAreaView>
       </SafeAreaProvider>
     </Provider>
+  );
+}
+
+/** Wake the servers when the app opens, and explain the wait if they were stopped. */
+function StartingNotice() {
+  const [starting, setStarting] = useState(false);
+  useEffect(() => {
+    servers.onStarting = setStarting;
+    void servers.wake();
+    const appState = AppState.addEventListener('change', (state) => {
+      if (state === 'active') void servers.wake();
+    });
+    return () => appState.remove();
+  }, []);
+  if (!starting) return null;
+  return (
+    <Text accessibilityRole="alert" style={styles.notice}>
+      Starting the FitPulse server. This can take a minute or two.
+    </Text>
   );
 }
 
@@ -46,10 +76,12 @@ function Home({ user }: { user: User }) {
   const [tab, setTab] = useState<Tab>('Record');
   const squads = useSquads(user.id);
   useAutomaticSync();
+  usePushNotifications(user.id);
 
   return (
     <>
-      <View style={ui.grow}>
+      {/* Keeps the keyboard from covering the buttons under a field. */}
+      <KeyboardAvoidingView style={ui.grow} behavior="padding">
         {tab === 'Record' && (
           <RecordScreen
             userId={user.id}
@@ -61,7 +93,7 @@ function Home({ user }: { user: User }) {
         {tab === 'Map' && <MapScreen squad={squads.selected} />}
         {tab === 'Squad' && <SquadScreen userId={user.id} squads={squads} />}
         {tab === 'History' && <HistoryScreen user={user} />}
-      </View>
+      </KeyboardAvoidingView>
       <View style={styles.tabs} accessibilityRole="tablist">
         {TABS.map((name) => (
           <Pressable
@@ -98,8 +130,20 @@ function useAutomaticSync() {
   }, []);
 }
 
+/** Ask for permission, then register this phone for alerts. Tries again on reconnecting. */
+function usePushNotifications(userId: string) {
+  useEffect(() => {
+    void phone.register(userId);
+    const network = Network.addNetworkStateListener(({ isConnected }) => {
+      if (isConnected) void phone.register(userId);
+    });
+    return () => network.remove();
+  }, [userId]);
+}
+
 const styles = StyleSheet.create({
   app: { flex: 1, backgroundColor: colors.background },
+  notice: { padding: 12, textAlign: 'center', color: '#fff', backgroundColor: colors.primary },
   tabs: {
     flexDirection: 'row',
     borderTopWidth: 1,

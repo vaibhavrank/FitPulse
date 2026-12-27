@@ -66,6 +66,10 @@ services:
       /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists --topic fitquest.activities.DLT --partitions 1 --replication-factor 1
       /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists --topic fitquest.territories --partitions 3 --replication-factor 1
       /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists --topic fitquest.territories.DLT --partitions 1 --replication-factor 1
+      /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists --topic fitquest.challenges --partitions 3 --replication-factor 1
+      /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists --topic fitquest.challenges.DLT --partitions 1 --replication-factor 1
+      /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists --topic fitquest.members --partitions 3 --replication-factor 1
+      /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --create --if-not-exists --topic fitquest.members.DLT --partitions 1 --replication-factor 1
       echo 'Existing topics:'
       /opt/kafka/bin/kafka-topics.sh --bootstrap-server kafka:29092 --list
       "
@@ -108,10 +112,11 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-fitquest}
       POSTGRES_USER: ${POSTGRES_USER:-fitquest_user}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fitquest_pass}
-      POSTGRES_SCHEMA: ingestion
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       KAFKA_TOPIC: fitquest.activities
       KAFKA_TERRITORIES_TOPIC: fitquest.territories
+      KAFKA_CHALLENGES_TOPIC: fitquest.challenges
+      KAFKA_MEMBERS_TOPIC: fitquest.members
       OUTBOX_POLL_INTERVAL_SECONDS: ${OUTBOX_POLL_INTERVAL_SECONDS:-1.0}
       OUTBOX_BATCH_SIZE: ${OUTBOX_BATCH_SIZE:-100}
       # Number of API processes. Uvicorn reads this variable itself.
@@ -148,15 +153,19 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-fitquest}
       POSTGRES_USER: ${POSTGRES_USER:-fitquest_user}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-fitquest_pass}
-      POSTGRES_SCHEMA: scoring
       KAFKA_BOOTSTRAP_SERVERS: kafka:29092
       KAFKA_ACTIVITIES_TOPIC: fitquest.activities
       KAFKA_ACTIVITIES_DLT_TOPIC: ${KAFKA_ACTIVITIES_DLT_TOPIC:-fitquest.activities.DLT}
       KAFKA_TERRITORIES_TOPIC: fitquest.territories
-      KAFKA_TERRITORIES_DLT_TOPIC: fitquest.territories.DLT
+      KAFKA_CHALLENGES_TOPIC: fitquest.challenges
+      KAFKA_MEMBERS_TOPIC: fitquest.members
       KAFKA_CONSUMER_GROUP_ID: ${KAFKA_CONSUMER_GROUP_ID:-fitquest-scoring-group}
       ADMIN_API_KEY: ${ADMIN_API_KEY:-fitquest-local-admin-key}
+      # Push notifications are off while this is empty.
+      FIREBASE_CREDENTIALS_FILE: ${FIREBASE_CREDENTIALS_FILE:-}
       JWT_SECRET: ${JWT_SECRET:-fitquest-local-only-signing-key-change-me}
+    volumes:
+      - ./secrets:/run/fitpulse-secrets:ro
     healthcheck:
       test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/actuator/health || exit 1"]
       interval: 10s

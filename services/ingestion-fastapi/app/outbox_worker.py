@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session, sessionmaker
 from app.config import Settings, get_settings
 from app.db import get_session_factory
 from app.models import OutboxEvent, OutboxStatus
-from app.producer import KafkaProducerWrapper, KafkaPublishError, OutboundEvent
+from app.producer import EventPublisher, KafkaPublishError, OutboundEvent
 
 logger = logging.getLogger(__name__)
 
@@ -20,11 +20,11 @@ OUTBOX_LOCK_ID = 7_203_114_001
 
 
 class OutboxWorker:
-    """Polls PENDING outbox rows and publishes them to Kafka in order."""
+    """Polls PENDING outbox rows and publishes them in order."""
 
     def __init__(
         self,
-        producer: KafkaProducerWrapper,
+        producer: EventPublisher,
         session_factory: sessionmaker[Session] | None = None,
         settings: Settings | None = None,
     ) -> None:

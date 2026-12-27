@@ -47,15 +47,12 @@ class KafkaConsumerConfigTest {
         KafkaTemplate<String, String> kafkaTemplate = mock(KafkaTemplate.class);
         DeadLetterPublishingRecoverer recoverer =
                 config.deadLetterPublishingRecoverer(
-                        kafkaTemplate,
-                        "fitquest.activities.DLT",
-                        "fitquest.territories",
-                        "fitquest.territories.DLT");
+                        kafkaTemplate, "fitquest.activities", "fitquest.activities.DLT");
         DefaultErrorHandler errorHandler =
                 config.commonErrorHandler(recoverer, 1000L, 2.0, 3, 10000L);
 
         ConcurrentKafkaListenerContainerFactory<String, String> containerFactory =
-                config.kafkaListenerContainerFactory(consumerFactory, errorHandler);
+                config.kafkaListenerContainerFactory(consumerFactory, errorHandler, "kafka");
 
         assertThat(containerFactory.getConsumerFactory()).isSameAs(consumerFactory);
         assertThat(containerFactory.getContainerProperties().getAckMode())

@@ -1,5 +1,6 @@
 import { api } from './api';
 import { workouts } from './db';
+import { phone } from './push';
 import { finishWorkout } from './recording/recorder';
 import { store } from './store';
 import { signedIn, signedOut } from './store/authSlice';
@@ -25,6 +26,7 @@ export async function signUp(email: string, password: string, displayName: strin
 
 export async function signOut() {
   if (workouts.current()) throw new Error('Finish or discard your workout first.');
+  await phone.unregister();
   await api.logout();
   store.dispatch(signedOut());
 }

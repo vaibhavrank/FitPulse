@@ -67,6 +67,20 @@ jobs:
       - run: npm test
       - run: npx expo export --platform android
 
+  hosted:
+    name: Hosted version (no Kafka, limits of Render's free plan)
+    needs: [python, java]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker compose -f infra/render/docker-compose.yml build
+      - run: docker compose -f infra/render/docker-compose.yml up -d --wait --wait-timeout 300
+      - run: bash .github/scripts/smoke-test.sh
+      - name: Show logs on failure
+        if: failure()
+        run: docker compose -f infra/render/docker-compose.yml logs --no-color --tail 200
+
   docker:
     name: Docker images & end-to-end smoke test
     needs: [python, java, mobile]

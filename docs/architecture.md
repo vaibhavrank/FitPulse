@@ -6,36 +6,40 @@ Why the system is built this way is recorded in [ADR-001](./adr/ADR-001-event-dr
 
 ```mermaid
 flowchart TB
-    client([Client])
+    client([Android app])
 
     subgraph ingestion["ingestion-service (Python, FastAPI) :8000"]
         auth["Sign-in and squads"]
-        api["POST /api/v1/activities/complete"]
+        api["Activities, offline sync,<br/>challenges, devices"]
         worker["Outbox worker"]
     end
 
     subgraph pg["PostgreSQL 16"]
         subgraph ing_schema["schema: ingestion"]
-            accounts[("users, auth_sessions<br/>squads, squad_members")]
-            raw[("raw_activities")]
+            accounts[("users, auth_sessions<br/>squads, squad_members<br/>device_tokens")]
+            raw[("raw_activities<br/>activity_routes")]
             outbox[("outbox_events")]
         end
         subgraph score_schema["schema: scoring"]
             processed[("processed_events")]
-            boards[("squad_leaderboards<br/>squad_member_stats")]
+            boards[("squad_leaderboards<br/>squad_member_stats<br/>territories, challenges")]
+            alerts[("notifications<br/>member_devices")]
         end
     end
 
     subgraph kafka["Apache Kafka 3.7 (KRaft)"]
-        topic[["fitquest.activities<br/>fitquest.territories<br/>3 partitions, key = squad_id"]]
-        dlt[["fitquest.activities.DLT<br/>1 partition"]]
+        topic[["fitquest.activities<br/>fitquest.territories<br/>fitquest.challenges<br/>fitquest.members<br/>3 partitions each"]]
+        dlt[["One .DLT topic for each<br/>1 partition"]]
     end
 
     subgraph scoring["scoring-service (Java 21, Spring Boot) :8080"]
         consumer["Kafka consumer"]
         read["GET leaderboards, territories, challenges"]
         admin["Admin DLT inspect and replay"]
+        sender["Alert sender"]
     end
+
+    firebase([Firebase])
 
     client -->|"sign in, join squad"| auth
     auth --> accounts
@@ -48,11 +52,15 @@ flowchart TB
     topic -->|"5. consume"| consumer
     consumer -->|"6. one transaction"| processed
     consumer -->|"6. one transaction"| boards
+    consumer -->|"6. one transaction"| alerts
     consumer -.->|"malformed, or 3 retries failed"| dlt
     dlt -.-> admin
     admin -.->|"corrected event"| topic
     boards --> read
     read -->|"7. query"| client
+    alerts --> sender
+    sender --> firebase
+    firebase -->|"push notification"| client
 ```
 
 Tokens are signed by the ingestion service and checked by both services with a shared secret, so neither calls the other. The API answers `202` after step 2. Scores therefore lag behind submissions; [benchmarks.md](./benchmarks.md) shows by how much.
@@ -72,7 +80,7 @@ flowchart LR
     p2 --> group
 ```
 
-A squad always maps to the same partition, and each partition is read by one consumer at a time. A squad's leaderboard row therefore has a single writer and needs no lock. The scoring service currently runs one consumer thread for all three partitions; three is the most that could work in parallel without adding partitions.
+A squad always maps to the same partition, and each partition is read by one consumer at a time. A squad's leaderboard totals therefore have a single writer. Territory and challenge events come from their own topics and can be handled at the same time as an activity: territories are claimed in one atomic statement, and the challenge consumer locks the squad's leaderboard row. `fitquest.members` is the one topic keyed by `user_id`: each event replaces everything known about a member, and an older one is ignored. The scoring service currently runs one consumer thread for all three partitions; three is the most that could work in parallel without adding partitions.
 
 The outbox worker sends up to 100 events at a time, waits for Kafka to confirm all of them, then marks them published in one commit. Each API process has a worker, and a PostgreSQL advisory lock lets only one publish at a time, which keeps a squad's events in order.
 
@@ -80,10 +88,16 @@ The outbox worker sends up to 100 events at a time, waits for Kafka to confirm a
 
 | Schema | Written and read by | Tables |
 | :--- | :--- | :--- |
-| `ingestion` | `ingestion-service` only | `users`, `auth_sessions`, `squads`, `squad_members`, `raw_activities`, `activity_routes`, `outbox_events` |
-| `scoring` | `scoring-service` only | `processed_events`, `squad_leaderboards`, `squad_member_stats`, `territories` |
+| `ingestion` | `ingestion-service` only | `users`, `auth_sessions`, `squads`, `squad_members`, `raw_activities`, `activity_routes`, `device_tokens`, `outbox_events` |
+| `scoring` | `scoring-service` only | `processed_events`, `squad_leaderboards`, `squad_member_stats`, `territories`, `challenges`, `scored_activities`, `members`, `member_squads`, `member_devices`, `notifications` |
 
-The services share one PostgreSQL instance but never read each other's schema. Kafka is the only link between them. The shared instance is still a shared point of failure.
+The services share one PostgreSQL instance but never read each other's schema. Kafka is the only link between them. Where there is none, the `queue.events` table takes its place ([hosting.md](./hosting.md)). The shared instance is still a shared point of failure.
+
+## Push Notifications
+
+The scoring service knows when something happens to a squad, but the ingestion service knows who is in it and which phones they use. The ingestion service therefore publishes `member.updated`, and the scoring service keeps a copy.
+
+An alert is saved in the same transaction as the change that caused it. A separate job sends saved alerts through Firebase, so a slow Firebase does not delay scoring. An alert that cannot be sent is tried again for six hours. If the service stops between sending an alert and recording that, the alert can arrive twice.
 
 ## What Happens When Something Fails
 
