@@ -122,3 +122,21 @@ test("another user's workouts stay on the phone", async () => {
   expect(sync).not.toHaveBeenCalled();
   expect(store.pending('other', 1)).toHaveLength(1);
 });
+
+test('a stair climb is sent with its floors', async () => {
+  const { store, sync, queue } = setUp();
+  store.start({
+    event_id: 'climb',
+    user_id: 'user',
+    squad_id: 'squad',
+    activity_type: 'STAIRS',
+    started_at: START,
+  });
+  store.addFloors('climb', 6);
+  store.finish('climb', 156, 0);
+  await queue.flush();
+
+  const [climb] = sync.mock.calls[0][0];
+  expect(climb).toMatchObject({ distance_meters: 0, floors_climbed: 6 });
+  expect(climb).not.toHaveProperty('route');
+});

@@ -25,6 +25,8 @@ export interface Workout {
   distance_meters: number | null;
   xp_earned: number | null;
   detail: string | null;
+  /** Only for stairs. */
+  floors_climbed: number | null;
 }
 
 /** The server accepts workouts of up to 24 hours. */
@@ -45,7 +47,8 @@ export class WorkoutStore {
         status TEXT NOT NULL,
         distance_meters REAL,
         xp_earned INTEGER,
-        detail TEXT
+        detail TEXT,
+        floors_climbed INTEGER
       );
       -- At most one workout can be in progress.
       CREATE UNIQUE INDEX IF NOT EXISTS one_recording
@@ -60,6 +63,11 @@ export class WorkoutStore {
       CREATE INDEX IF NOT EXISTS points_by_workout ON points (event_id, id);
       CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     `);
+    // Phones that had the app before stair climbs have a table without this column.
+    const columns = db.getAllSync<{ name: string }>('PRAGMA table_info(workouts)', []);
+    if (!columns.some(({ name }) => name === 'floors_climbed')) {
+      db.execSync('ALTER TABLE workouts ADD COLUMN floors_climbed INTEGER');
+    }
   }
 
   start(workout: Pick<Workout, 'event_id' | 'user_id' | 'squad_id' | 'activity_type' | 'started_at'>) {
@@ -91,6 +99,15 @@ export class WorkoutStore {
         last = seconds;
       }
     });
+  }
+
+  /** Add or, with a negative number, take away floors of the stair climb in progress. */
+  addFloors(eventId: string, floors: number) {
+    this.db.runSync(
+      `UPDATE workouts SET floors_climbed = MAX(0, COALESCE(floors_climbed, 0) + ?)
+       WHERE event_id = ? AND status = 'recording'`,
+      [floors, eventId],
+    );
   }
 
   points(eventId: string, { onlyLast = false } = {}): RoutePoint[] {

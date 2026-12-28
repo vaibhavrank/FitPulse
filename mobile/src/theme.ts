@@ -7,4 +7,6 @@ export const colors = {
   muted: '#526173',
   danger: '#B42318',
   rival: '#C2410C',
+  /** Where the user is on a map. */
+  you: '#1D4ED8',
 };

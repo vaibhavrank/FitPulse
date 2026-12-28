@@ -15,6 +15,7 @@ import {
   startWorkout,
 } from '../recording/recorder';
 import { workoutSaved } from '../services';
+import { STAIR_GOAL, StairClimb } from '../stairs/StairClimb';
 import {
   ACTIVITY_LABELS,
   ACTIVITY_TYPES,
@@ -24,6 +25,18 @@ import {
 } from '../types';
 import { useAction } from '../useAction';
 import type { Squads } from '../useSquads';
+
+const GPS_HINT =
+  'Your route is recorded with GPS, also when the screen is off or you are offline.';
+const GOALS = ['0', '10', '20', '40', '80'];
+
+const HINTS: Record<ActivityType, string> = {
+  RUN: GPS_HINT,
+  WALK: GPS_HINT,
+  CYCLING: GPS_HINT,
+  HIIT: 'HIIT earns XP by time, so your location is not used.',
+  STAIRS: 'Each floor you climb earns 5 XP. Your location is not used.',
+};
 
 interface Props {
   userId: string;
@@ -61,6 +74,7 @@ interface NewWorkoutProps {
 
 function NewWorkout({ userId, squads, onStarted, onNeedsSquad }: NewWorkoutProps) {
   const [type, setType] = useState<ActivityType>('RUN');
+  const [goal, setGoal] = useState(() => String(workouts.getSetting<number>(STAIR_GOAL) ?? 0));
   const { busy, error, run } = useAction();
   const squad = squads.selected;
 
@@ -88,11 +102,20 @@ function NewWorkout({ userId, squads, onStarted, onNeedsSquad }: NewWorkoutProps
         value={squad.id}
         onChange={squads.select}
       />
-      <Text style={styles.muted}>
-        {usesGps(type)
-          ? 'Your route is recorded with GPS, also when the screen is off or you are offline.'
-          : 'HIIT earns XP by time, so your location is not used.'}
-      </Text>
+      {type === 'STAIRS' && (
+        <>
+          <Text style={styles.heading}>Goal in floors</Text>
+          <Choices
+            options={GOALS.map((value) => ({ value, label: value === '0' ? 'None' : value }))}
+            value={goal}
+            onChange={(value) => {
+              setGoal(value);
+              workouts.setSetting(STAIR_GOAL, Number(value));
+            }}
+          />
+        </>
+      )}
+      <Text style={styles.muted}>{HINTS[type]}</Text>
       <ErrorText>{error}</ErrorText>
       <Button
         title="Start"
@@ -154,6 +177,25 @@ function ActiveWorkout({ workout, onEnded }: ActiveWorkoutProps) {
     ]);
   }
 
+  const finish = () =>
+    run(async () => {
+      await finishWorkout(workout);
+      workoutSaved();
+      onEnded(true);
+    });
+
+  if (workout.activity_type === 'STAIRS') {
+    return (
+      <StairClimb
+        workout={workout}
+        seconds={seconds}
+        busy={busy}
+        error={error}
+        onFinish={finish}
+        onDiscard={confirmDiscard}
+      />
+    );
+  }
   return (
     <View style={[styles.screen, styles.grow]}>
       <Text style={styles.title}>{ACTIVITY_LABELS[workout.activity_type]}</Text>
@@ -195,17 +237,7 @@ function ActiveWorkout({ workout, onEnded }: ActiveWorkoutProps) {
         </>
       )}
       <ErrorText>{error}</ErrorText>
-      <Button
-        title="Finish"
-        busy={busy}
-        onPress={() =>
-          run(async () => {
-            await finishWorkout(workout);
-            workoutSaved();
-            onEnded(true);
-          })
-        }
-      />
+      <Button title="Finish" busy={busy} onPress={finish} />
       <Button kind="danger" title="Discard" disabled={busy} onPress={confirmDiscard} />
     </View>
   );

@@ -38,7 +38,10 @@ def _to_event(
         request,
         user_id=user_id,
         xp_earned=calculate_xp(
-            request.activity_type, request.distance_meters, request.duration_seconds
+            request.activity_type,
+            request.distance_meters,
+            request.duration_seconds,
+            request.floors_climbed,
         ),
         event_id=request.event_id,
     )

@@ -40,6 +40,7 @@ public record ActivityCompletedEvent(
         RUN,
         WALK,
         CYCLING,
-        HIIT
+        HIIT,
+        STAIRS
     }
 }

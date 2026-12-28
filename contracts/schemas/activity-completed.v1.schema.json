@@ -39,7 +39,7 @@
     },
     "activity_type": {
       "type": "string",
-      "enum": ["RUN", "WALK", "CYCLING", "HIIT"]
+      "enum": ["RUN", "WALK", "CYCLING", "HIIT", "STAIRS"]
     },
     "distance_meters": {
       "type": "number",

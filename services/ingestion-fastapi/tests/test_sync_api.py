@@ -232,3 +232,42 @@ def test_synced_loop_publishes_one_contract_event_per_cell(
     claimed_at = datetime.fromisoformat(payload["occurred_at"])
     started_at = finished_at - timedelta(seconds=1300)
     assert (claimed_at - started_at).total_seconds() == pytest.approx(1200, abs=6)
+
+
+def _climb(squad_id: str, **overrides: object) -> dict[str, object]:
+    workout = _workout(squad_id, activity_type="STAIRS", distance_meters=0)
+    del workout["route"]
+    return {**workout, "duration_seconds": 156, "floors_climbed": 6, **overrides}
+
+
+def test_a_stair_climb_earns_xp_by_floor(client: TestClient, squad_id: str) -> None:
+    response = client.post(
+        "/api/v1/activities/sync", json={"activities": [_climb(squad_id)]}
+    )
+    [result] = response.json()["results"]
+    assert (result["status"], result["xp_earned"], result["distance_meters"]) == (
+        "accepted",
+        30,
+        0,
+    )
+
+
+@pytest.mark.parametrize(
+    "overrides",
+    [
+        {"floors_climbed": None},
+        {"floors_climbed": -1},
+        {"floors_climbed": 53},  # Under 3 seconds a floor.
+        {"distance_meters": 100},
+        {"activity_type": "RUN"},
+    ],
+)
+def test_unbelievable_climbs_are_rejected(
+    client: TestClient, squad_id: str, overrides: dict[str, object]
+) -> None:
+    response = client.post(
+        "/api/v1/activities/sync",
+        json={"activities": [_climb(squad_id, **overrides)]},
+    )
+    [result] = response.json()["results"]
+    assert (result["status"], result["reason"]) == ("rejected", "invalid")

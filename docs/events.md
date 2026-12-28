@@ -33,6 +33,7 @@
 
 - `route` holds 2 to 20,000 points as `[longitude, latitude, seconds since the start]`, in time order. The server calculates the distance from it and skips points that would need an impossible speed to reach. The route is stored but is not part of the event.
 - A workout without GPS sends `distance_meters` instead of `route`.
+- A `STAIRS` workout sends `distance_meters: 0` and `floors_climbed`, which no other type may send. The server gives 5 XP a floor and refuses more than one floor every 3 seconds. Floors are not part of the event: `xp_earned / 5` gives them back.
 - `event_id` is required. Sending a batch again is safe.
 - The answer is `200` with one result per workout, in the order sent. `accepted` includes repeats. `rejected` gives a `reason`: `invalid`, `not_a_member` or `event_id_conflict`. One rejected workout does not affect the others.
 - On any other status, the client keeps the whole batch and sends it again later.
@@ -45,7 +46,7 @@
 | `occurred_at` | `string (ISO-8601)` | Yes | UTC timestamp when the activity actually finished on the client device. |
 | `user_id` | `string (UUIDv4)` | Yes | ID of the athlete who completed the activity, taken from the access token. |
 | `squad_id` | `string (UUIDv4)` | Yes | Partition key. Squad receiving XP and leaderboard credit. |
-| `activity_type` | `string (enum)` | Yes | One of: `RUN`, `WALK`, `CYCLING`, `HIIT`. |
+| `activity_type` | `string (enum)` | Yes | One of: `RUN`, `WALK`, `CYCLING`, `HIIT`, `STAIRS`. |
 | `distance_meters` | `number (float >= 0)` | Yes | Total distance covered in meters (`0.0` for stationary workouts). |
 | `duration_seconds` | `integer (>= 1)` | Yes | Active workout duration in seconds. |
 | `xp_earned` | `integer (>= 0)` | Yes | Base XP computed by the ingestion service, never sent by the client. |

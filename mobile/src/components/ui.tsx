@@ -13,18 +13,21 @@ import { colors } from '../theme';
 
 interface ButtonProps {
   title: string;
+  /** Read out instead of the title, when that is only a symbol. */
+  label?: string;
   onPress: () => void;
   kind?: 'primary' | 'secondary' | 'danger';
   busy?: boolean;
   disabled?: boolean;
 }
 
-export function Button({ title, onPress, kind = 'primary', busy, disabled }: ButtonProps) {
+export function Button({ title, label, onPress, kind = 'primary', busy, disabled }: ButtonProps) {
   const color = kind === 'danger' ? colors.danger : colors.primary;
   const filled = kind === 'primary';
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityLabel={label}
       accessibilityState={{ disabled: disabled || busy, busy }}
       disabled={disabled || busy}
       onPress={onPress}
@@ -61,23 +64,37 @@ interface ChoicesProps<T extends string> {
 export function Choices<T extends string>({ options, value, onChange }: ChoicesProps<T>) {
   return (
     <View style={styles.choices}>
-      {options.map((option) => {
-        const selected = option.value === value;
-        return (
-          <Pressable
-            key={option.value}
-            accessibilityRole="radio"
-            accessibilityState={{ checked: selected }}
-            onPress={() => onChange(option.value)}
-            style={[styles.choice, selected && styles.choiceSelected]}
-          >
-            <Text style={selected ? styles.choiceTextSelected : styles.text}>{option.label}</Text>
-          </Pressable>
-        );
-      })}
+      {options.map((option) => (
+        <Choice
+          key={option.value}
+          label={option.label}
+          selected={option.value === value}
+          onPress={() => onChange(option.value)}
+        />
+      ))}
     </View>
   );
 }
+
+interface ChoiceProps {
+  label: string;
+  /** Read out instead of the label. */
+  description?: string;
+  selected: boolean;
+  onPress: () => void;
+}
+
+export const Choice = ({ label, description, selected, onPress }: ChoiceProps) => (
+  <Pressable
+    accessibilityRole="radio"
+    accessibilityLabel={description}
+    accessibilityState={{ checked: selected }}
+    onPress={onPress}
+    style={[styles.choice, selected && styles.choiceSelected]}
+  >
+    <Text style={selected ? styles.choiceTextSelected : styles.text}>{label}</Text>
+  </Pressable>
+);
 
 export function Stat({ label, value }: { label: string; value: string }) {
   return (
@@ -100,7 +117,8 @@ export const ErrorText = ({ children }: { children: string | null }) =>
   ) : null;
 
 export const styles = StyleSheet.create({
-  screen: { padding: 16, gap: 16 },
+  // The raised Record button covers a little of the space above the tabs.
+  screen: { padding: 16, paddingBottom: 36, gap: 16 },
   title: { fontSize: 24, fontWeight: '700', color: colors.text },
   heading: { fontSize: 17, fontWeight: '600', color: colors.text },
   text: { fontSize: 15, color: colors.text },
