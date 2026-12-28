@@ -1,15 +1,15 @@
 import * as Location from 'expo-location';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { api } from '../api';
 import type { MapBox, Territory } from '../api/fitpulse';
-import { Icon } from '../components/Icon';
 import { Button, Choice, ErrorText, styles as ui } from '../components/ui';
 import { workouts } from '../db';
 import { formatDate } from '../format';
 import { distanceBetween } from '../geo';
 import { type Building, floorName, likelyFloors, MOST_FLOORS, type MyFloor } from '../map/floors';
+import { controls, LocateButton, ViewSwitch } from '../map/MapControls';
 import { territoryAt } from '../map/territories';
 import { useFloorCounts } from '../map/useFloorCounts';
 import { type Position, TerritoryMap } from '../map/TerritoryMap';
@@ -97,38 +97,17 @@ export function MapScreen({ userId, squad }: { userId: string; squad: Squad | nu
           }}
         />
         <View style={styles.top} pointerEvents="box-none">
-          <View style={[styles.pill, styles.squad]}>
+          <View style={[controls.pill, styles.squad]}>
             <View style={styles.swatch} />
             <Text style={ui.label} numberOfLines={1}>
               {squad?.name ?? 'No squad yet'}
             </Text>
           </View>
-          <View style={styles.pill} accessibilityRole="radiogroup">
-            {[false, true].map((option) => (
-              <Pressable
-                key={String(option)}
-                accessibilityRole="radio"
-                accessibilityState={{ checked: in3d === option }}
-                onPress={() => setIn3d(option)}
-                style={[styles.view, in3d === option && styles.viewSelected]}
-              >
-                <Text style={[styles.viewText, in3d === option && styles.viewTextSelected]}>
-                  {option ? '3D' : '2D'}
-                </Text>
-              </Pressable>
-            ))}
-          </View>
+          <ViewSwitch in3d={in3d} onChange={setIn3d} />
         </View>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Centre on me"
-          onPress={locate}
-          style={[styles.pill, styles.locate]}
-        >
-          <Icon name="locate" size={22} color={colors.text} />
-        </Pressable>
+        <LocateButton onPress={locate} />
       </View>
-      <View style={styles.sheet}>
+      <View style={controls.sheet}>
         <ErrorText>{error}</ErrorText>
         {in3d ? (
           <FloorPicker
@@ -354,32 +333,8 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     gap: 12,
   },
-  pill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    minHeight: 44,
-    borderRadius: 24,
-    backgroundColor: colors.card,
-    elevation: 4,
-    boxShadow: '0 2px 10px rgba(15, 23, 42, 0.16)',
-  },
   squad: { flexShrink: 1, gap: 8, paddingHorizontal: 16 },
   swatch: { width: 12, height: 12, borderRadius: 3, backgroundColor: colors.primary },
-  view: { width: 48, height: 44, borderRadius: 22, alignItems: 'center', justifyContent: 'center' },
-  viewSelected: { backgroundColor: colors.text },
-  viewText: { fontSize: 15, fontWeight: '700', color: colors.text },
-  viewTextSelected: { color: '#fff' },
-  locate: { position: 'absolute', right: 16, bottom: 40, width: 48, height: 48, justifyContent: 'center' },
-  sheet: {
-    gap: 10,
-    padding: 20,
-    // Room for the raised Record button.
-    paddingBottom: 36,
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    backgroundColor: colors.card,
-    boxShadow: '0 -4px 16px rgba(15, 23, 42, 0.1)',
-  },
   title: { fontSize: 20, fontWeight: '700', color: colors.text },
   bar: { flexDirection: 'row', gap: 3, height: 10, borderRadius: 5, overflow: 'hidden' },
   side: { flexShrink: 1 },

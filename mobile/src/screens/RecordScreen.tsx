@@ -6,6 +6,7 @@ import { workouts } from '../db';
 import type { Workout } from '../db/workouts';
 import { formatDistance, formatDuration } from '../format';
 import { routeDistance } from '../geo';
+import { controls } from '../map/MapControls';
 import { RouteMap } from '../map/RouteMap';
 import {
   discardWorkout,
@@ -146,17 +147,18 @@ function ActiveWorkout({ workout, onEnded }: ActiveWorkoutProps) {
   useEffect(() => {
     const check = () => isTracking(workout).then((tracking) => setInterrupted(!tracking));
     void check();
-    const clock = setInterval(() => setNow(Date.now()), 1000);
-    const updates = setInterval(() => {
+    const clock = setInterval(() => {
+      setNow(Date.now());
+      // Asking every second shows a new point soon after the phone saves it.
       const last = workouts.points(workout.event_id, { onlyLast: true })[0]?.[2];
       setRoute((shown) =>
         shown.at(-1)?.[2] === last ? shown : workouts.points(workout.event_id),
       );
-      void check();
-    }, 3000);
+    }, 1000);
+    const checks = setInterval(() => void check(), 3000);
     return () => {
       clearInterval(clock);
-      clearInterval(updates);
+      clearInterval(checks);
     };
   }, [workout]);
 
@@ -196,49 +198,51 @@ function ActiveWorkout({ workout, onEnded }: ActiveWorkoutProps) {
       />
     );
   }
+  const distance = route.length > 1 ? routeDistance(route, workout.activity_type) : 0;
   return (
-    <View style={[styles.screen, styles.grow]}>
-      <Text style={styles.title}>{ACTIVITY_LABELS[workout.activity_type]}</Text>
-      <View style={styles.row}>
-        <Stat label="Time" value={formatDuration(seconds)} />
-        {gps && (
-          <Stat
-            label="Distance"
-            value={formatDistance(
-              route.length > 1 ? routeDistance(route, workout.activity_type) : 0,
-            )}
-          />
-        )}
-      </View>
-      {gps && (
-        <View style={styles.grow}>
-          <RouteMap route={route} />
+    <View style={styles.grow}>
+      {gps ? (
+        <RouteMap route={route} distance={distance} />
+      ) : (
+        <View style={styles.grow} />
+      )}
+      <View style={controls.sheet}>
+        <Text style={styles.heading}>{ACTIVITY_LABELS[workout.activity_type]}</Text>
+        <View style={styles.row}>
+          <Stat label="Time" value={formatDuration(seconds)} />
+          {gps && <Stat label="Distance" value={formatDistance(distance)} />}
         </View>
-      )}
-      {gps && !interrupted && route.length === 0 && (
-        <Text style={styles.muted}>Waiting for a GPS signal. It works best outdoors.</Text>
-      )}
-      {interrupted && (
-        <>
-          <Text style={styles.text}>
-            Recording stopped because the app was closed. Your route up to then is saved.
-          </Text>
-          <Button
-            kind="secondary"
-            title="Continue recording"
-            disabled={busy}
-            onPress={() =>
-              run(async () => {
-                await resumeWorkout();
-                setInterrupted(false);
-              })
-            }
-          />
-        </>
-      )}
-      <ErrorText>{error}</ErrorText>
-      <Button title="Finish" busy={busy} onPress={finish} />
-      <Button kind="danger" title="Discard" disabled={busy} onPress={confirmDiscard} />
+        {gps && !interrupted && route.length === 0 && (
+          <Text style={styles.muted}>Waiting for a GPS signal. It works best outdoors.</Text>
+        )}
+        {interrupted && (
+          <>
+            <Text style={styles.text}>
+              Recording stopped because the app was closed. Your route up to then is saved.
+            </Text>
+            <Button
+              kind="secondary"
+              title="Continue recording"
+              disabled={busy}
+              onPress={() =>
+                run(async () => {
+                  await resumeWorkout();
+                  setInterrupted(false);
+                })
+              }
+            />
+          </>
+        )}
+        <ErrorText>{error}</ErrorText>
+        <View style={styles.row}>
+          <View style={styles.grow}>
+            <Button kind="danger" title="Discard" disabled={busy} onPress={confirmDiscard} />
+          </View>
+          <View style={styles.grow}>
+            <Button title="Finish" busy={busy} onPress={finish} />
+          </View>
+        </View>
+      </View>
     </View>
   );
 }

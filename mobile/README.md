@@ -73,7 +73,7 @@ To see an alert, sign in, allow notifications, and complete a challenge with a t
 | `src/api/` | API client, with token renewal |
 | `src/store/` | Redux state for sign-in and sync |
 | `src/push/` | Registers the phone for alerts at sign-in and removes it at sign-out |
-| `src/map/` | Routes, territories and 3D buildings, drawn by MapLibre with OpenStreetMap data from [OpenFreeMap](https://openfreemap.org). A route is drawn offline too; the streets need a connection. The floor a user sets stays on the phone. `floorCounts.json` holds the recorded number of floors of 416,000 buildings in and around India, and `scripts/floor-counts.py` updates it. For any other building, the app asks the server what other users said, and otherwise asks the user once. |
+| `src/map/` | Routes, territories and 3D buildings, drawn by MapLibre with OpenStreetMap data from [OpenFreeMap](https://openfreemap.org). During a workout the map follows the user in 3D, and an arrow glides along the route between GPS points. A route is drawn offline too; the streets need a connection. The floor a user sets stays on the phone. `floorCounts.json` holds the recorded number of floors of 416,000 buildings in and around India, and `scripts/floor-counts.py` updates it. For any other building, the app asks the server what other users said, and otherwise asks the user once. |
 | `src/stairs/` | Stair climbs: counts floors from the change in air pressure. The user can correct the count, or tap for each floor on a phone without a pressure sensor. |
 
 ## Test it
