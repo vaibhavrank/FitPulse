@@ -28,6 +28,7 @@ class ActivityType(StrEnum):
     WALK = "WALK"
     CYCLING = "CYCLING"
     HIIT = "HIIT"
+    STAIRS = "STAIRS"
 
 
 MAX_DURATION_SECONDS = 24 * 60 * 60
@@ -37,7 +38,11 @@ MAX_AVERAGE_SPEED = {
     ActivityType.WALK: 4.0,
     ActivityType.CYCLING: 25.0,
     ActivityType.HIIT: 10.0,
+    # Stairs count floors; covering ground is what the other types are for.
+    ActivityType.STAIRS: 0.0,
 }
+# Tower-running records are about 7 seconds a floor over a whole building.
+MIN_SECONDS_PER_FLOOR = 3
 # How far a phone's clock may run ahead of the server's.
 MAX_CLOCK_SKEW = timedelta(minutes=5)
 
@@ -54,6 +59,7 @@ class ActivityCompleteRequest(BaseModel):
     distance_meters: float = Field(ge=0.0)
     duration_seconds: int = Field(ge=1, le=MAX_DURATION_SECONDS)
     occurred_at: AwareDatetime
+    floors_climbed: int | None = Field(default=None, ge=0)
 
     @field_validator("occurred_at")
     @classmethod
@@ -69,6 +75,17 @@ class ActivityCompleteRequest(BaseModel):
         limit = MAX_AVERAGE_SPEED[self.activity_type] * self.duration_seconds
         if self.distance_meters > limit:
             raise ValueError("distance_meters is too far for duration_seconds")
+        return self
+
+    @model_validator(mode="after")
+    def check_floors(self) -> "ActivityCompleteRequest":
+        """Require a believable number of floors for stairs, and only for stairs."""
+        if (self.activity_type is ActivityType.STAIRS) != (
+            self.floors_climbed is not None
+        ):
+            raise ValueError("send floors_climbed for STAIRS and for no other type")
+        if (self.floors_climbed or 0) * MIN_SECONDS_PER_FLOOR > self.duration_seconds:
+            raise ValueError("floors_climbed is too many for duration_seconds")
         return self
 
 
@@ -95,6 +112,7 @@ class SyncedActivity(BaseModel):
     route: list[RoutePoint] | None = Field(
         default=None, min_length=2, max_length=20_000
     )
+    floors_climbed: int | None = None
 
     @model_validator(mode="after")
     def check_route(self) -> "SyncedActivity":

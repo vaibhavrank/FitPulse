@@ -4,9 +4,9 @@ const EARTH_RADIUS_METERS = 6_371_000;
 const toRadians = (degrees: number) => (degrees * Math.PI) / 180;
 
 /** Metres per second. The server applies the same limits (app/schemas.py). */
-const MAX_SPEED: Record<ActivityType, number> = { RUN: 10, WALK: 4, CYCLING: 25, HIIT: 10 };
+const MAX_SPEED: Record<ActivityType, number> = { RUN: 10, WALK: 4, CYCLING: 25, HIIT: 10, STAIRS: 0 };
 
-function distanceBetween(a: RoutePoint, b: RoutePoint): number {
+export function distanceBetween(a: RoutePoint, b: RoutePoint): number {
   const latA = toRadians(a[1]);
   const latB = toRadians(b[1]);
   const h =

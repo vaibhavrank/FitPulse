@@ -9,6 +9,7 @@ export interface SyncItem {
   occurred_at: string;
   route?: RoutePoint[];
   distance_meters?: number;
+  floors_climbed?: number;
 }
 
 export interface SyncResult {

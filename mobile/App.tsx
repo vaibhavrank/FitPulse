@@ -5,17 +5,17 @@ import {
   ActivityIndicator,
   AppState,
   KeyboardAvoidingView,
-  Pressable,
   StyleSheet,
   Text,
-  View,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { Provider } from 'react-redux';
 
 import { servers } from './src/api';
+import { type Tab, TabBar } from './src/components/TabBar';
 import { styles as ui } from './src/components/ui';
 import { phone } from './src/push';
+import { AccountScreen } from './src/screens/AccountScreen';
 import { HistoryScreen } from './src/screens/HistoryScreen';
 import { MapScreen } from './src/screens/MapScreen';
 import { RecordScreen } from './src/screens/RecordScreen';
@@ -29,8 +29,6 @@ import type { User } from './src/types';
 import { useSquads } from './src/useSquads';
 
 const RETRY_INTERVAL_MS = 60_000;
-const TABS = ['Record', 'Map', 'Squad', 'History'] as const;
-type Tab = (typeof TABS)[number];
 
 export default function App() {
   useEffect(() => void restoreSession(), []);
@@ -90,23 +88,12 @@ function Home({ user }: { user: User }) {
             onNeedsSquad={() => setTab('Squad')}
           />
         )}
-        {tab === 'Map' && <MapScreen squad={squads.selected} />}
+        {tab === 'Map' && <MapScreen userId={user.id} squad={squads.selected} />}
         {tab === 'Squad' && <SquadScreen userId={user.id} squads={squads} />}
         {tab === 'History' && <HistoryScreen user={user} />}
+        {tab === 'You' && <AccountScreen user={user} />}
       </KeyboardAvoidingView>
-      <View style={styles.tabs} accessibilityRole="tablist">
-        {TABS.map((name) => (
-          <Pressable
-            key={name}
-            accessibilityRole="tab"
-            accessibilityState={{ selected: tab === name }}
-            onPress={() => setTab(name)}
-            style={styles.tab}
-          >
-            <Text style={tab === name ? styles.tabTextSelected : ui.muted}>{name}</Text>
-          </Pressable>
-        ))}
-      </View>
+      <TabBar tab={tab} onChange={setTab} />
     </>
   );
 }
@@ -144,12 +131,4 @@ function usePushNotifications(userId: string) {
 const styles = StyleSheet.create({
   app: { flex: 1, backgroundColor: colors.background },
   notice: { padding: 12, textAlign: 'center', color: '#fff', backgroundColor: colors.primary },
-  tabs: {
-    flexDirection: 'row',
-    borderTopWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.card,
-  },
-  tab: { flex: 1, minHeight: 56, alignItems: 'center', justifyContent: 'center' },
-  tabTextSelected: { fontSize: 14, fontWeight: '700', color: colors.primary },
 });

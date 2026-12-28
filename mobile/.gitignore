@@ -39,4 +39,4 @@ yarn-error.*
 # generated native folders
 /ios
 /android
-src/map/leaflet.generated.ts
+src/map/maplibre.generated.ts

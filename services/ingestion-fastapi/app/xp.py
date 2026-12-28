@@ -8,12 +8,18 @@ METERS_PER_XP = {
     ActivityType.CYCLING: 30,
 }
 HIIT_SECONDS_PER_XP = 6
+XP_PER_FLOOR = 5
 
 
 def calculate_xp(
-    activity_type: ActivityType, distance_meters: float, duration_seconds: int
+    activity_type: ActivityType,
+    distance_meters: float,
+    duration_seconds: int,
+    floors_climbed: int | None = None,
 ) -> int:
-    """Return base XP: by distance, or by time for stationary HIIT workouts."""
+    """Return base XP: by distance, by time for HIIT, or by floors for stairs."""
+    if activity_type is ActivityType.STAIRS:
+        return (floors_climbed or 0) * XP_PER_FLOOR
     if activity_type is ActivityType.HIIT:
         return duration_seconds // HIIT_SECONDS_PER_XP
     return int(distance_meters // METERS_PER_XP[activity_type])

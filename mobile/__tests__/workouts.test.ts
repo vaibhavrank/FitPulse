@@ -66,3 +66,23 @@ test('long routes are thinned evenly and keep both ends', () => {
   expect(thinned.at(-1)).toBe(route.at(-1));
   expect(new Set(thinned).size).toBe(20_000);
 });
+
+test('floors are added and taken away, but never below zero', () => {
+  const store = new WorkoutStore(openTestDatabase());
+  store.start({ ...workout('a'), activity_type: 'STAIRS' });
+  store.addFloors('a', 3);
+  store.addFloors('a', -1);
+  expect(store.current()?.floors_climbed).toBe(2);
+  store.addFloors('a', -5);
+  expect(store.current()?.floors_climbed).toBe(0);
+});
+
+test('a database from before stair climbs keeps its workouts', () => {
+  const db = openTestDatabase();
+  new WorkoutStore(db).start(workout('a'));
+  db.execSync('ALTER TABLE workouts DROP COLUMN floors_climbed');
+
+  const updated = new WorkoutStore(db);
+  updated.addFloors('a', 1);
+  expect(updated.current()).toMatchObject({ event_id: 'a', floors_climbed: 1 });
+});

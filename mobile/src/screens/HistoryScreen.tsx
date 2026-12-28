@@ -4,18 +4,15 @@ import { FlatList, Text, View } from 'react-native';
 import { Button, Card, ErrorText, styles } from '../components/ui';
 import { workouts } from '../db';
 import type { Workout } from '../db/workouts';
-import { formatDate, formatDistance, formatDuration } from '../format';
+import { formatDate, formatDistance, formatDuration, formatFloors } from '../format';
 import { syncNow, workoutSaved } from '../services';
-import { signOut } from '../session';
 import { useAppSelector } from '../store';
 import { ACTIVITY_LABELS, type User, usesGps } from '../types';
-import { useAction } from '../useAction';
 
 export function HistoryScreen({ user }: { user: User }) {
   const { isSyncing, lastOutcome, revision } = useAppSelector((state) => state.sync);
   const history = useMemo(() => workouts.history(user.id), [user.id, revision]);
   const waiting = history.filter((workout) => workout.status === 'pending').length;
-  const { busy, error, run } = useAction();
 
   return (
     <FlatList
@@ -45,13 +42,6 @@ export function HistoryScreen({ user }: { user: User }) {
           )}
         </View>
       }
-      ListFooterComponent={
-        <View style={{ gap: 12 }}>
-          <Text style={styles.muted}>Signed in as {user.email}</Text>
-          <ErrorText>{error}</ErrorText>
-          <Button kind="secondary" title="Sign out" busy={busy} onPress={() => run(signOut)} />
-        </View>
-      }
     />
   );
 }
@@ -60,6 +50,9 @@ function WorkoutCard({ workout }: { workout: Workout }) {
   const details = [formatDuration(workout.duration_seconds ?? 0)];
   if (usesGps(workout.activity_type)) {
     details.unshift(formatDistance(workout.distance_meters ?? 0));
+  }
+  if (workout.activity_type === 'STAIRS') {
+    details.unshift(formatFloors(workout.floors_climbed ?? 0));
   }
   return (
     <Card>

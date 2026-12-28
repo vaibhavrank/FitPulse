@@ -8,6 +8,8 @@ export function formatDuration(totalSeconds: number): string {
 
 export const formatDistance = (meters: number) => `${(meters / 1000).toFixed(2)} km`;
 
+export const formatFloors = (floors: number) => `${floors} ${floors === 1 ? 'floor' : 'floors'}`;
+
 export const formatDate = (timestamp: number) =>
   new Date(timestamp).toLocaleString(undefined, {
     day: 'numeric',

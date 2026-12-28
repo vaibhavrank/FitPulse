@@ -77,6 +77,9 @@ export class SyncQueue {
       duration_seconds: duration,
       occurred_at: new Date(workout.started_at + duration * 1000).toISOString(),
     };
+    if (workout.activity_type === 'STAIRS') {
+      return { ...item, distance_meters: 0, floors_climbed: workout.floors_climbed ?? 0 };
+    }
     const route = usesGps(workout.activity_type) ? this.store.points(workout.event_id) : [];
     return route.length >= 2
       ? { ...item, route: thinRoute(route, MAX_ROUTE_POINTS) }

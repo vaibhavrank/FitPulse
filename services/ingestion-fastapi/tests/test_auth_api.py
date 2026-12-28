@@ -221,10 +221,14 @@ def test_squads_are_joined_by_invite_code(client: TestClient) -> None:
         (ActivityType.HIIT, 0, 1800, 300),
     ],
 )
-def test_xp_rules(
+def test_xp_rules_by_distance_and_time(
     activity_type: ActivityType, distance: float, duration: int, xp: int
 ) -> None:
     assert calculate_xp(activity_type, distance, duration) == xp
+
+
+def test_stairs_earn_xp_by_floor() -> None:
+    assert calculate_xp(ActivityType.STAIRS, 0, 156, 6) == 30
 
 
 def test_settings_refuse_a_missing_or_short_signing_key(
