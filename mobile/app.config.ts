@@ -21,6 +21,8 @@ const config: ExpoConfig = {
     package: 'com.vaibhavrank.fitpulse',
     // Increase for every release. Phones refuse to go back to a lower number.
     versionCode: 4,
+    // expo-sensors asks for this to count steps, which the app does not do.
+    blockedPermissions: ['android.permission.ACTIVITY_RECOGNITION'],
     ...(pushEnabled && { googleServicesFile }),
     adaptiveIcon: {
       backgroundColor: '#E6F4FE',
