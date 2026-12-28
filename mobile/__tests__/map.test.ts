@@ -1,6 +1,10 @@
 import type { Territory } from '../src/api/fitpulse';
-import { FLOOR_HEIGHT, floorChoices, floorName } from '../src/map/floors';
+import { ownFloors, recordedFloors, withOwnCount } from '../src/map/floorCounts';
+import { FLOOR_HEIGHT, floorName, likelyFloors } from '../src/map/floors';
 import { territoryAt, territoryShapes } from '../src/map/territories';
+
+/** A building in the shipped list, near Cubbon Park in Bengaluru. */
+const KNOWN = [77.59687, 12.96863, 3] as const;
 
 /** Square area of one degree with its lower left corner at a point. */
 const area = (squad_id: string, x: number, y: number): Territory => ({
@@ -38,8 +42,25 @@ test('names floors', () => {
   ]);
 });
 
-test('offers every floor of a tall building, and enough for one of unknown height', () => {
-  const building = { longitude: 0, latitude: 0 };
-  expect(floorChoices({ ...building, height: 50 * FLOOR_HEIGHT }).at(-1)).toBe(49);
-  expect(floorChoices({ ...building, height: 5 }).at(-1)).toBe(30);
+test('suggests a number of floors from the height, if the map knows it', () => {
+  const building = { longitude: 0, latitude: 0, middle: [0, 0] as [number, number] };
+  expect(likelyFloors({ ...building, height: 50 * FLOOR_HEIGHT })).toBe(50);
+  expect(likelyFloors({ ...building, height: 5 })).toBe(5);
+});
+
+test('finds the floors on record for the building at a place, and for no other', () => {
+  const [longitude, latitude, floors] = KNOWN;
+  expect(recordedFloors([longitude + 0.00001, latitude])).toBe(floors);
+  expect(recordedFloors([longitude + 0.0001, latitude])).toBeNull();
+  expect(recordedFloors([0, 0])).toBeNull();
+  expect(recordedFloors([90, 80])).toBeNull();
+});
+
+test('remembers one count for each building', () => {
+  const first = withOwnCount([], { middle: [77.5, 12.9], floors: 4 });
+  const both = withOwnCount(first, { middle: [77.6, 12.9], floors: 9 });
+  const corrected = withOwnCount(both, { middle: [77.500001, 12.9], floors: 5 });
+  expect(corrected).toHaveLength(2);
+  expect(ownFloors(corrected, [77.5, 12.9])).toBe(5);
+  expect(ownFloors(corrected, [77.7, 12.9])).toBeNull();
 });

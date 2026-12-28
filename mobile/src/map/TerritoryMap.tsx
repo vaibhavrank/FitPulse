@@ -112,16 +112,27 @@ export const TERRITORY_SETUP = `
     };
     return reaches(a, b) || reaches(b, a);
   }
+  function boxOf(pieces) {
+    const corners = pieces.flatMap(({ shape }) => shape[0]);
+    const [xs, ys] = [0, 1].map((axis) => corners.map((corner) => corner[axis]));
+    return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+  }
+  const size = ([west, south, east, north]) => (east - west) * (north - south);
   /** Every piece of the building at a point: tiles cut buildings at their edges. */
   function buildingAt(point) {
     const all = allBuildings();
     const hits = all.filter(({ shape }) => inRing(point, shape[0]));
     if (hits.length === 0) return null;
-    const pieces = all.filter((piece) => hits.includes(piece) ||
-      hits.some(({ shape, height }) => height === piece.height && overlap(shape, piece.shape)));
+    const belongsTo = (hit) => (piece) =>
+      hit === piece || (hit.height === piece.height && overlap(hit.shape, piece.shape));
+    // A detailed building is drawn in parts, inside an outline that is larger than each of them.
+    const outline = hits.reduce((a, b) => (size(boxOf([a])) >= size(boxOf([b])) ? a : b));
+    const box = boxOf(all.filter(belongsTo(outline)));
     return {
       height: Math.max(...hits.map(({ height }) => height)),
-      shape: pieces.map(({ shape }) => shape),
+      middle: [(box[0] + box[2]) / 2, (box[1] + box[3]) / 2],
+      shape: all.filter((piece) => hits.some((hit) => belongsTo(hit)(piece)))
+        .map(({ shape }) => shape),
     };
   }
   /** The building drawn at a place on the screen, which can be a wall or roof above other ground. */
@@ -163,8 +174,8 @@ export const TERRITORY_SETUP = `
     }
   }
   map.on('idle', search);
-  const pick = ([longitude, latitude], { height }, guessed) =>
-    send({ type: 'building', building: { longitude, latitude, height }, guessed });
+  const pick = ([longitude, latitude], { height, middle }, guessed) =>
+    send({ type: 'building', building: { longitude, latitude, height, middle }, guessed });
   map.on('click', ({ point }) => {
     if (!in3d) return;
     const all = allBuildings();
@@ -208,10 +219,10 @@ export const TERRITORY_SETUP = `
   }
   map.on('move', label);
 
-  function draw({ height, shape }, { point, floor, name }) {
+  function draw({ height, shape }, { point, floor, floors, name }) {
     const step = ${FLOOR_HEIGHT};
-    // The map does not know every height, so never draw less than the chosen floor.
-    const top = Math.max(height, ((floor ?? 0) + 1) * step);
+    // The map does not know every height, so never draw less than its floors need.
+    const top = Math.max(height, (floors ?? (floor ?? 0) + 1) * step);
     const parts = floor === null
       ? [[0, top, false]]
       : [[0, floor * step, false], [floor * step, (floor + 1) * step, true], [(floor + 1) * step, top, false]];
@@ -256,6 +267,8 @@ interface Props {
   in3d: boolean;
   building: Building | null;
   floor: number | null;
+  /** How many the building has, if known. */
+  floors: number | null;
   /** Called after each move with the visible box, or null when zoomed out too far. */
   onViewChange: (box: MapBox | null) => void;
   /** Called when the user taps a building in 3D, or is in one according to GPS. */
@@ -263,7 +276,7 @@ interface Props {
 }
 
 export function TerritoryMap(props: Props) {
-  const { position, territories, squadId, in3d, building, floor } = props;
+  const { position, territories, squadId, in3d, building, floor, floors } = props;
   const areas = useMemo(
     () => `showAreas(${JSON.stringify(territoryShapes(territories, squadId))})`,
     [territories, squadId],
@@ -271,6 +284,7 @@ export function TerritoryMap(props: Props) {
   const mine = building && {
     point: [building.longitude, building.latitude],
     floor,
+    floors,
     name: floor === null ? '' : `You · ${floorName(floor)}`,
   };
   return (

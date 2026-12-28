@@ -1,8 +1,13 @@
+import type { Middle } from './floorCounts';
+
 /** Metres. The map data uses the same height when it knows only the number of floors. */
 export const FLOOR_HEIGHT = 3.66;
 
-/** Floors offered when the map does not know how tall a building is. */
-const DEFAULT_TOP_FLOOR = 30;
+/** More than any building has. */
+export const MOST_FLOORS = 200;
+
+/** Height that the map data gives to a building when it knows nothing about it. */
+const UNKNOWN_HEIGHT = 5;
 
 /** Building the user picked on the map. */
 export interface Building {
@@ -10,6 +15,8 @@ export interface Building {
   latitude: number;
   /** Metres, from the map data. */
   height: number;
+  /** Middle of its outline, which tells buildings apart. */
+  middle: Middle;
 }
 
 /** Floor that the user set. It stays on this phone and is never sent. */
@@ -27,7 +34,6 @@ export function floorName(floor: number): string {
   return `${floor}${suffix} floor`;
 }
 
-export function floorChoices({ height }: Building): number[] {
-  const top = Math.max(DEFAULT_TOP_FLOOR, Math.round(height / FLOOR_HEIGHT) - 1);
-  return Array.from({ length: top + 1 }, (_, floor) => floor);
-}
+/** Where to start when asking for the number of floors. Only a guess, so the user confirms it. */
+export const likelyFloors = ({ height }: Building): number =>
+  height > UNKNOWN_HEIGHT ? Math.max(1, Math.round(height / FLOOR_HEIGHT)) : 5;
