@@ -63,6 +63,8 @@ Every endpoint except `/health` and the first four needs an access token (`Autho
 - `POST /api/v1/activities/sync` — Up to 50 workouts finished offline, each with a GPS route or a distance. Returns one result per workout.
 - `POST /api/v1/devices/register` — Send the signed-in user's alerts to this phone (FCM device token).
 - `POST /api/v1/devices/unregister` — Stop sending alerts to this phone.
+- `GET /api/v1/buildings/floors?west=&south=&east=&north=` — Numbers of floors that users gave for buildings in part of the map, at most 0.05 degrees wide and high.
+- `POST /api/v1/buildings/floors` — Save a building's number of floors for everyone. The latest answer counts, and the server does not store who gave it.
 - `GET /health` — Service & Kafka producer liveness probe.
 
 ### Spring Boot (`scoring-service` - Port `8080`)

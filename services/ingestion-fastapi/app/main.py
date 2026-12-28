@@ -11,7 +11,7 @@ from app.db import get_session_factory
 from app.outbox_worker import OutboxWorker
 from app.producer import EventPublisher, KafkaProducerWrapper
 from app.queue_publisher import PostgresQueuePublisher
-from app.routers import activities, auth, challenges, devices, health, squads
+from app.routers import activities, auth, buildings, challenges, devices, health, squads
 
 
 def create_publisher(
@@ -67,6 +67,7 @@ def create_app(
     application.include_router(activities.router)
     application.include_router(challenges.router)
     application.include_router(devices.router)
+    application.include_router(buildings.router)
     return application
 
 

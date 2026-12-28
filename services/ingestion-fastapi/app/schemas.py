@@ -395,6 +395,25 @@ class DeviceRequest(BaseModel):
     token: DeviceTokenString
 
 
+class BuildingFloorsBody(BaseModel):
+    """Building, by the middle of its outline, and how many floors it has."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    longitude: float = Field(ge=-180, le=180)
+    latitude: float = Field(ge=-90, le=90)
+    floors: int = Field(ge=1, le=200)
+
+
+class MapBox(BaseModel):
+    """Part of the map, in degrees."""
+
+    west: float = Field(ge=-180, le=180)
+    south: float = Field(ge=-90, le=90)
+    east: float = Field(ge=-180, le=180)
+    north: float = Field(ge=-90, le=90)
+
+
 class MemberSquad(BaseModel):
     """Squad that a member belongs to."""
 

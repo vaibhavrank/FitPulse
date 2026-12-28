@@ -57,6 +57,12 @@ export interface Territory {
   boundary: [longitude: number, latitude: number][];
 }
 
+export interface BuildingFloors {
+  longitude: number;
+  latitude: number;
+  floors: number;
+}
+
 /** Every FitPulse endpoint that the app uses. */
 export class FitPulseApi {
   constructor(
@@ -133,6 +139,14 @@ export class FitPulseApi {
       `${this.scoringUrl}/api/v1/territories?west=${west}&south=${south}&east=${east}&north=${north}`,
     );
   }
+
+  /** Numbers of floors that other users gave for buildings. */
+  buildingFloors({ west, south, east, north }: MapBox): Promise<BuildingFloors[]> {
+    return this.get(`/buildings/floors?west=${west}&south=${south}&east=${east}&north=${north}`);
+  }
+
+  shareBuildingFloors = (building: BuildingFloors) =>
+    this.post<void>('/buildings/floors', building);
 
   async sync(activities: SyncItem[]): Promise<SyncResult[]> {
     const response = await this.client.request<{ results: SyncResult[] }>(

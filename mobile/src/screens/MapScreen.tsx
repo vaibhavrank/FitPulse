@@ -1,5 +1,5 @@
 import * as Location from 'expo-location';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { api } from '../api';
@@ -9,14 +9,18 @@ import { Button, Choice, ErrorText, styles as ui } from '../components/ui';
 import { workouts } from '../db';
 import { formatDate } from '../format';
 import { distanceBetween } from '../geo';
-import { type OwnCount, ownFloors, recordedFloors, withOwnCount } from '../map/floorCounts';
 import { type Building, floorName, likelyFloors, MOST_FLOORS, type MyFloor } from '../map/floors';
 import { territoryAt } from '../map/territories';
+import { useFloorCounts } from '../map/useFloorCounts';
 import { type Position, TerritoryMap } from '../map/TerritoryMap';
 import { colors } from '../theme';
 import type { Squad } from '../types';
 
-const OWN_COUNTS = 'building_floors';
+const SOURCES = {
+  you: 'as you said',
+  map: 'according to OpenStreetMap',
+  others: 'according to another user',
+};
 
 /** Indoor positions are often tens of metres off. Further away, the user has left. */
 const SAME_PLACE_METERS = 75;
@@ -35,9 +39,6 @@ export function MapScreen({ userId, squad }: { userId: string; squad: Squad | nu
     return last?.building.middle ? last : null;
   });
   const [justSet, setJustSet] = useState(false);
-  const [ownCounts, setOwnCounts] = useState(
-    () => workouts.getSetting<OwnCount[]>(OWN_COUNTS) ?? [],
-  );
   const latest = useRef(0);
 
   const locate = useCallback(() => {
@@ -70,16 +71,7 @@ export function MapScreen({ userId, squad }: { userId: string; squad: Squad | nu
   const floor = building === null ? (current?.floor ?? null) : null;
 
   const middle = shown?.middle ?? null;
-  const recorded = useMemo(() => middle && recordedFloors(middle), [middle]);
-  const own = middle && ownFloors(ownCounts, middle);
-  const floors = own ?? recorded;
-
-  function saveCount(count: number) {
-    if (!middle) return;
-    const next = withOwnCount(ownCounts, { middle, floors: count });
-    workouts.setSetting(OWN_COUNTS, next);
-    setOwnCounts(next);
-  }
+  const { floors, source, isShared, save: saveCount } = useFloorCounts(middle);
 
   function saveFloor(next: MyFloor | null) {
     workouts.setSetting(settingKey, next);
@@ -144,7 +136,8 @@ export function MapScreen({ userId, squad }: { userId: string; squad: Squad | nu
             key={String(middle)}
             building={shown}
             floors={floors}
-            isOwnCount={own !== null}
+            source={SOURCES[source]}
+            isShared={isShared}
             saved={floor === null ? null : current}
             holder={shown && holderOf(shown, territories, squad)}
             onPick={(picked) =>
@@ -206,7 +199,9 @@ interface FloorPickerProps {
   building: Building | null;
   /** How many the building has, or null if nobody has said. */
   floors: number | null;
-  isOwnCount: boolean;
+  source: string;
+  /** Whether a count given here also goes to other users. */
+  isShared: boolean;
   saved: MyFloor | null;
   holder: string | null;
   onPick: (floor: number) => void;
@@ -216,7 +211,8 @@ interface FloorPickerProps {
 }
 
 function FloorPicker(props: FloorPickerProps) {
-  const { building, floors, isOwnCount, saved, holder, onPick, onCount, onChange, onForget } = props;
+  const { building, floors, source, isShared, saved, holder } = props;
+  const { onPick, onCount, onChange, onForget } = props;
   const [counting, setCounting] = useState(false);
   if (!building) {
     return (
@@ -249,6 +245,7 @@ function FloorPicker(props: FloorPickerProps) {
       <FloorCount
         start={floors ?? likelyFloors(building)}
         isKnown={floors !== null}
+        isShared={isShared}
         onDone={(count) => {
           onCount(count);
           setCounting(false);
@@ -261,7 +258,7 @@ function FloorPicker(props: FloorPickerProps) {
       <Text style={styles.title}>Which floor are you on?</Text>
       <Text style={ui.muted}>
         The blue building has {floors} {floors === 1 ? 'floor' : 'floors'},{' '}
-        {isOwnCount ? 'as you said' : 'according to OpenStreetMap'}.{' '}
+        {source}.{' '}
         <Text accessibilityRole="button" style={styles.link} onPress={() => setCounting(true)}>
           Correct this
         </Text>
@@ -286,11 +283,12 @@ function FloorPicker(props: FloorPickerProps) {
 interface FloorCountProps {
   start: number;
   isKnown: boolean;
+  isShared: boolean;
   onDone: (floors: number) => void;
 }
 
 /** Asks how many floors a building has. */
-function FloorCount({ start, isKnown, onDone }: FloorCountProps) {
+function FloorCount({ start, isKnown, isShared, onDone }: FloorCountProps) {
   const [count, setCount] = useState(start);
   const step = (by: number) => (
     <Button
@@ -305,7 +303,10 @@ function FloorCount({ start, isKnown, onDone }: FloorCountProps) {
       <Text style={styles.title}>How many floors does it have?</Text>
       <Text style={ui.muted}>
         {isKnown ? '' : 'The map does not know this for the blue building. '}
-        Count the ground floor too, but not basements. This phone remembers it.
+        Count the ground floor too, but not basements.{' '}
+        {isShared
+          ? 'Other users will see this number, but not who gave it.'
+          : 'This phone remembers it.'}
       </Text>
       <View style={ui.row}>
         {step(-10)}
