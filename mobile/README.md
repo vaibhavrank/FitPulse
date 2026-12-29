@@ -1,6 +1,6 @@
 # FitPulse Android App
 
-Records workouts with GPS, counts floors on stair climbs, keeps them on the phone, and sends them when there is a connection. Built with Expo and React Native.
+Records workouts with GPS, counts floors on stair climbs, shows stairs and lifts in 3D, keeps them on the phone, and sends them when there is a connection. Built with Expo and React Native.
 
 ## Install it
 
@@ -74,7 +74,9 @@ To see an alert, sign in, allow notifications, and complete a challenge with a t
 | `src/store/` | Redux state for sign-in and sync |
 | `src/push/` | Registers the phone for alerts at sign-in and removes it at sign-out |
 | `src/map/` | Routes, territories and 3D buildings, drawn by MapLibre with OpenStreetMap data from [OpenFreeMap](https://openfreemap.org). During a workout the map follows the user in 3D, and an arrow glides along the route between GPS points. A paused or finished workout can be replayed on the same map in 20 to 30 seconds; once a workout is sent, its replay needs a connection. A route is drawn offline too; the streets need a connection. The floor a user sets stays on the phone. `floorCounts.json` holds the recorded number of floors of 416,000 buildings in and around India, and `scripts/floor-counts.py` updates it. For any other building, the app asks the server what other users said, and otherwise asks the user once. |
-| `src/stairs/` | Stair climbs: counts floors from the change in air pressure. The user can correct the count, or tap for each floor on a phone without a pressure sensor. |
+| `src/stairs/` | Stair climbs: counts floors from the change in air pressure, and draws and replays the way through the building. Lifts are drawn but do not count. The user can correct the count, or tap for each floor on a phone without a pressure sensor. |
+| `src/height/` | Finds stairs and lifts, up and down, during runs, walks and stair climbs. A lift is faster than anyone climbs, or goes up without any steps. `scene.ts` places them on the route, and `src/map/towers.ts` draws them as a staircase and a glass shaft. They stay on the phone and earn no XP on runs and walks. |
+| `modules/height-sensor/` | Android module for air pressure and shaking. Unlike expo-sensors, it goes on with the screen off, for which it keeps the processor awake during a run or walk. |
 
 ## Test it
 

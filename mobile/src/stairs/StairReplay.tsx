@@ -1,0 +1,61 @@
+import { useEffect, useMemo, useRef } from 'react';
+import { View } from 'react-native';
+
+import { styles } from '../components/ui';
+import { type Climb, floorLabel, levelAt, levels } from '../height/climbs';
+import { climbReplay } from '../height/replayClock';
+import { ReplayPanel, useReplay } from '../map/Replay';
+import { ClimbDrawing } from './ClimbDrawing';
+
+interface Props {
+  climbs: Climb[];
+  /** Length of the whole workout. */
+  seconds: number;
+  onClose: () => void;
+}
+
+const FRAME_MS = 40;
+
+/** Replay of a stair climb in the drawing of the building. */
+export function StairReplay({ climbs, seconds, onClose }: Props) {
+  const replay = useReplay({ isOpen: true });
+  const { length, timeAt } = useMemo(() => climbReplay(climbs), [climbs]);
+  const known = useMemo(() => levels(climbs), [climbs]);
+  const { playing, speed, seek, onProgress } = replay.control;
+  const part = useRef(0);
+  const tell = useRef(onProgress);
+  tell.current = onProgress;
+
+  const show = (next: number, ended: boolean) => {
+    part.current = next;
+    tell.current({ part: next, seconds: timeAt(next), ended });
+  };
+  useEffect(() => show(seek.part, false), [seek]);
+  useEffect(() => {
+    if (!playing) return;
+    if (part.current >= 1) part.current = 0;
+    let last = Date.now();
+    const timer = setInterval(() => {
+      const now = Date.now();
+      const next = Math.min(1, part.current + (((now - last) / 1000) * speed) / length);
+      last = now;
+      show(next, next === 1);
+    }, FRAME_MS);
+    return () => clearInterval(timer);
+  }, [playing, speed, length]);
+
+  const now = timeAt(replay.progress.part);
+  return (
+    <View style={styles.grow}>
+      <View style={[styles.grow, { padding: 16 }]}>
+        <ClimbDrawing climbs={climbs} until={now} />
+      </View>
+      <ReplayPanel
+        replay={replay}
+        workout={{ type: 'STAIRS', route: [], pauses: [], climbs, seconds }}
+        stat={{ label: 'Floor', value: floorLabel(levelAt(known, now)) }}
+        onClose={onClose}
+      />
+    </View>
+  );
+}

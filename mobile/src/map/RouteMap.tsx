@@ -3,20 +3,26 @@ import { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { workouts } from '../db';
-import { isPauseBetween, thinRoute } from '../geo';
+import type { Climb } from '../height/climbs';
+import { toScene } from '../height/scene';
 import { colors } from '../theme';
 import type { RoutePoint } from '../types';
 import { LocateButton, ViewSwitch } from './MapControls';
 import { MapPage } from './MapPage';
 import { PATH_SCRIPT } from './path';
 import { BUILDINGS_3D } from './style';
+import { TOWER_SCRIPT } from './towers';
 
-const MAX_DRAWN_POINTS = 2000;
 const VIEW_SETTING = 'workout_in_3d';
 
 export const ROUTE_SETUP = `
   ${PATH_SCRIPT}
+  ${TOWER_SCRIPT}
   const FOLLOW = { zoom: 17.6, pitch: 60 };
+  /** Close enough to see single steps. */
+  const CLIMB_ZOOM = 19.8;
+  /** Towers are seen from a corner, which shows how the stairs rise. */
+  const CORNER = -32;
   /** Metres of the path behind the user that stand up from the ground in 3D. */
   const RAISED = 400;
   /** Metres and milliseconds of each light that runs along the path. */
@@ -24,7 +30,7 @@ export const ROUTE_SETUP = `
   const calm = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   // 'past' changes at each GPS point and 'now' in every frame, so 'now' stays small.
-  for (const id of ['past', 'now']) {
+  for (const id of ['past', 'now', 'towers', 'cabin']) {
     map.addSource(id, { type: 'geojson', data: collection([]) });
   }
   const line = (id, source, kind, paint) => map.addLayer({
@@ -44,14 +50,33 @@ export const ROUTE_SETUP = `
     layout: { visibility: 'none' },
     paint: {
       'fill-extrusion-color': color, 'fill-extrusion-opacity': opacity,
+      'fill-extrusion-base': ['coalesce', ['get', 'base'], 0],
       'fill-extrusion-height': ['get', 'top'],
     },
   });
   raise('past-wall', 'past', 'wall', '${colors.trail}', 0.7);
   raise('now-wall', 'now', 'wall', '${colors.trail}', 0.7);
   raise('light-wall', 'now', 'light-wall', '#F0FDFA', 0.9);
-  // The path matters more than the buildings around it.
-  map.setPaintProperty('${BUILDINGS_3D}', 'fill-extrusion-opacity', 0.5);
+  // Towers are drawn before the buildings, which would hide them otherwise.
+  const tower = (id, source, filter, color, opacity) => map.addLayer({
+    id, type: 'fill-extrusion', source, ...(filter && { filter: ['==', ['get', 'part'], filter] }),
+    layout: { visibility: 'none' },
+    paint: {
+      'fill-extrusion-color': color, 'fill-extrusion-opacity': opacity,
+      'fill-extrusion-base': ['get', 'base'], 'fill-extrusion-height': ['get', 'top'],
+    },
+  }, '${BUILDINGS_3D}');
+  tower('steps', 'towers', 'step',
+    ['match', ['get', 'flight'], 0, '${colors.trail}', '#99E6DB'], 1);
+  tower('frames', 'towers', 'frame', '#64748B', 1);
+  tower('cabins', 'cabin', null, '${colors.you}', 0.9);
+  tower('glass', 'towers', 'glass', '#BFDBFE', 0.3);
+  // The path matters more than the buildings around it, and most of all inside one.
+  const fadeBuildings = (opacity) =>
+    map.setPaintProperty('${BUILDINGS_3D}', 'fill-extrusion-opacity', opacity);
+  fadeBuildings(0.5);
+  // Allows the camera to go up with the user.
+  map.setCenterClampedToGround(false);
 
   const style = document.createElement('style');
   style.textContent =
@@ -61,7 +86,9 @@ export const ROUTE_SETUP = `
     '.burst i{animation:pulse .8s ease-out 4;background:${colors.you}}' +
     '@keyframes pulse{from{transform:scale(.4);opacity:.6}to{transform:scale(2);opacity:0}}' +
     '.km{padding:7px 14px;border-radius:16px;background:${colors.you};color:#fff;' +
-    'font-weight:700;font-size:17px;pointer-events:none}';
+    'font-weight:700;font-size:17px;pointer-events:none}' +
+    '.floor{padding:6px 12px;border-radius:14px;background:${colors.text};color:#fff;' +
+    'font-weight:600;font-size:15px;white-space:nowrap;pointer-events:none}';
   document.head.append(style);
   const arrow = document.createElement('div');
   // The lower arrow is a shadow, which makes the upper one float.
@@ -74,6 +101,10 @@ export const ROUTE_SETUP = `
   const pointer = new maplibregl.Marker({
     element: arrow, rotationAlignment: 'map', pitchAlignment: 'map',
   });
+
+  const floorSign = document.createElement('div');
+  floorSign.className = 'floor';
+  const sign = new maplibregl.Marker({ element: floorSign, anchor: 'bottom', offset: [0, -34] });
 
   let path = [];
   let along = [];
@@ -90,6 +121,17 @@ export const ROUTE_SETUP = `
    * replayClock. 'zoom' is further out for long routes, so that the ground does not rush by.
    */
   let replay = null;
+  /** Stairs and lifts, with the 'angle' of their tower and the direction of 'view'. */
+  let climbs = [];
+  /** Height where the workout began. */
+  let startLevel = 0;
+  /** Height at each known time, over all climbs. */
+  let levels = [];
+  /** The climb that the arrow is on. */
+  let climb = null;
+  /** Metres that the arrow is to the right of and ahead of its place on the route. */
+  let aside = [0, 0];
+  let towersDrawn = '';
   /** Makes the raised path as large on the screen as it is close up. */
   let scale = 1;
 
@@ -113,18 +155,99 @@ export const ROUTE_SETUP = `
       .flatMap((part) => strips(part, 3.5 * scale))
       .map(({ ring, length }) => {
         at += length;
-        return feature('Polygon', [ring], { kind, top: heightAt(head - at) + extra });
+        const base = levelAt(levels, timeAt(path, along, Math.max(0, at)), startLevel);
+        return feature('Polygon', [ring], { kind, base, top: base + heightAt(head - at) + extra });
       });
   }
 
   const lines = (from, to, kind) =>
     between(path, along, from, to).map((part) => feature('LineString', part, { kind }));
 
+  /** Height of the user above the lowest place of the workout. */
+  const levelNow = () => levelAt(levels, shown, startLevel);
+
+  /** Where the arrow is on the ground and in the air. */
+  let position = null;
+  function placeArrow() {
+    if (!position) return;
+    const { here, level } = position;
+    const height = in3d ? level : 0;
+    // Markers stand on a plane at the height of the map's center, so this one stands where
+    // the user is seen on that plane.
+    const plane = map.getCenterElevation();
+    const seen = Math.abs(height - plane) < 0.01 ? here : groundBehind(
+      here, height - plane, map.transform.getCameraLngLat().toArray(),
+      map.transform.getCameraAltitude() - plane);
+    pointer.setLngLat(seen).addTo(map);
+    if (floorSign.textContent) sign.setLngLat(seen).addTo(map);
+    else sign.remove();
+  }
+  map.on('move', placeArrow);
+
+  /** Starts and ends the close view of a climb. */
+  function changeClimb(next) {
+    if (next === climb) return;
+    const isClose = Boolean(next);
+    const wasClose = Boolean(climb);
+    climb = next;
+    if (isClose === wasClose || !in3d) return;
+    fadeBuildings(isClose ? 0.15 : 0.5);
+    scale = isClose ? 1 : replay?.scale ?? 1;
+    drawn = -1;
+    if (!isClose && showsAll() && following) overview();
+  }
+
+  /** What the sign says: the way the user climbs, and floors from where the workout began. */
+  function describe(level) {
+    if (climbs.length === 0) return '';
+    const floors = Math.round((level - startLevel) / FLOOR);
+    const floor = floors === 0 ? 'Start floor' : 'Floor ' + (floors > 0 ? '+' : '−') + Math.abs(floors);
+    if (!climb) return floors === 0 ? '' : floor;
+    const way = levelAt(climb.levels, shown + 2, level) - levelAt(climb.levels, shown - 2, climb.levels[0][1]);
+    const sign = Math.abs(way) < 0.4 ? '' : way > 0 ? ' ↑' : ' ↓';
+    return (climb.kind === 'lift' ? 'Lift' : 'Stairs') + sign + ' · ' + floor;
+  }
+
+  function drawTowers(level) {
+    if (!in3d) return;
+    const begun = climbs.filter((entry) => entry.levels[0][0] <= shown);
+    const inSteps = ([low, high]) => [Math.ceil(low / STEP), Math.ceil(high / STEP)];
+    const key = JSON.stringify([
+      Math.round(level / FLOOR),
+      begun.map((entry) => [entry.place, inSteps(rangeOf(entry.levels))]),
+    ]);
+    if (key !== towersDrawn) {
+      towersDrawn = key;
+      map.getSource('towers').setData(collection(begun.flatMap(({ kind, place, angle, levels: own }) =>
+        kind === 'lift' ? shaft(place, angle, rangeOf(own)) : stairs(place, angle, rangeOf(own), level))));
+    }
+    // A lift waits where the user left it.
+    const lifts = begun.filter((entry) => entry.kind === 'lift');
+    map.getSource('cabin').setData(collection(lifts
+      .filter((entry, i) => !lifts.slice(i + 1).some((later) => String(later.place) === String(entry.place)))
+      .map(({ place, angle, levels: own }) => cabin(place, angle, levelAt(own, shown, own[0][1])))));
+  }
+
+  let lastDraw = 0;
   function draw(time) {
+    changeClimb(climbs.find(({ levels: own }) =>
+      own[0][0] <= shown && shown <= own[own.length - 1][0]) ?? null);
     const gap = GAP * scale;
+    // Up close, the raised path would hide the tower.
+    const raised = in3d && !climb;
     const head = distanceAt(path, along, shown);
-    const here = pointAt(path, along, head);
-    pointer.setLngLat(here).addTo(map);
+    const level = levelNow();
+    const spot = climb && in3d ? spotOn(climb.kind, level) : [0, 0];
+    // Slides over from the route to the stairs, and from one flight to the next.
+    aside = mix(aside, spot, calm ? 1 : 1 - Math.exp(-Math.min(200, time - lastDraw) / 200));
+    lastDraw = time;
+    const angle = climb?.angle ?? heading ?? 0;
+    const here = beside(pointAt(path, along, head), angle, aside[0], aside[1]);
+    position = { here, level };
+    const text = describe(level);
+    if (floorSign.textContent !== text) floorSign.textContent = text;
+    placeArrow();
+    drawTowers(level);
 
     const done = lastUpTo(along, head);
     // A replay passes many points a second, too many to draw the whole path at each.
@@ -133,15 +256,15 @@ export const ROUTE_SETUP = `
       drawn = done;
       map.getSource('past').setData(collection([
         ...lines(0, along[done], 'line'),
-        ...(in3d ? wall(along[done] - RAISED * scale, along[done] - gap, along[done], 'wall', 0) : []),
+        ...(raised ? wall(along[done] - RAISED * scale, along[done] - gap, along[done], 'wall', 0) : []),
       ]));
     }
     const features = [];
     if (head > along[drawn]) {
       features.push(...lines(along[drawn], head, 'line'));
-      if (in3d) features.push(...wall(along[drawn] - gap, head - gap, head, 'wall', 0));
+      if (raised) features.push(...wall(along[drawn] - gap, head - gap, head, 'wall', 0));
     }
-    if (lightsOn(time)) {
+    if (lightsOn(time) && !(climb && in3d)) {
       const reach = Math.min(LIGHT.reach * scale, head);
       const end = in3d ? head - gap : head;
       const to = end - reach * (1 - (time % LIGHT.time) / LIGHT.time);
@@ -154,17 +277,22 @@ export const ROUTE_SETUP = `
       }
     }
     map.getSource('now').setData(collection(features));
-    return { head, here };
+    return { head, here, level };
   }
   // Light runs only while the user moves, which also saves the battery.
   const lightsOn = (time) => !calm && time - lastPoint < 7000;
 
   /** Turns the arrow, and the camera with it, smoothly. */
-  function steer(head, here, elapsed) {
+  function steer(head, here, level, elapsed) {
     const back = pointAt(path, along, Math.max(0, head - 12 * scale));
     // A replay knows where the path goes next, so it can turn in time.
     const next = replay ? pointAt(path, along, head + 12 * scale) : here;
-    if (apart(back, next) > 2) {
+    // During a climb the view stays as it is, at the corner of the tower.
+    if (climb && in3d) {
+      heading = heading === null || calm
+        ? climb.view
+        : heading + turn(heading, climb.view) * (1 - Math.exp(-elapsed / 450));
+    } else if (apart(back, next) > 2) {
       const target = direction(back, next);
       heading = heading === null || calm
         ? target
@@ -175,19 +303,23 @@ export const ROUTE_SETUP = `
     const part = calm || !placed ? 1 : 1 - Math.exp(-elapsed / 350);
     const center = map.getCenter();
     const bearing = map.getBearing();
+    const wantedZoom = climb ? CLIMB_ZOOM : replay ? replay.zoom : FOLLOW.zoom;
     const left = [
-      turn(bearing, heading ?? 0), FOLLOW.pitch - map.getPitch(), (replay ? replay.zoom : FOLLOW.zoom) - map.getZoom(),
+      turn(bearing, heading ?? 0), FOLLOW.pitch - map.getPitch(), wantedZoom - map.getZoom(),
+      level - map.getCenterElevation(),
     ];
     map.jumpTo({
       center: mix(center.toArray(), here, part),
       bearing: bearing + left[0] * part,
       pitch: map.getPitch() + left[1] * part,
       zoom: map.getZoom() + left[2] * part,
+      elevation: map.getCenterElevation() + left[3] * part,
       // Leaves more room ahead of the user than behind.
       padding: { top: map.getContainer().clientHeight * 0.35, bottom: 0, left: 0, right: 0 },
     });
     placed = true;
     return Math.abs(left[0]) > 0.5 || Math.abs(left[1]) > 0.5 || Math.abs(left[2]) > 0.01 ||
+      Math.abs(left[3]) > 0.05 ||
       apart(center.toArray(), here) > 0.3;
   }
 
@@ -219,20 +351,21 @@ export const ROUTE_SETUP = `
       }
       tellReplay(replay.ended);
     }
-    const { head, here } = draw(time);
-    const turning = steer(head, here, elapsed);
+    const { head, here, level } = draw(time);
+    const turning = steer(head, here, level, elapsed);
     arrow.classList.toggle('moving', lightsOn(time));
     if (glide || turning || lightsOn(time) || replay?.playing) wake();
   }
 
   /** Whether the camera stands still with the whole route in view, instead of following. */
-  const showsAll = () => !in3d || Boolean(replay && (replay.still || replay.ended));
+  const showsAll = () => !in3d || Boolean(replay && ((replay.still && !climb) || replay.ended));
   const boundsOf = (points) => points.reduce(
     (box, point) => box.extend(point.slice(0, 2)), new maplibregl.LngLatBounds());
 
   /** The whole route, with north at the top. From above, or at an angle at the end of a replay. */
   function overview() {
     map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
+    map.setCenterElevation(0);
     map.fitBounds(boundsOf(path), {
       padding: { top: 90, bottom: 40, left: 40, right: 40 },
       maxZoom: 16.5, pitch: replay && in3d ? 45 : 0, bearing: 0, animate: placed && !calm, duration: 900,
@@ -246,15 +379,29 @@ export const ROUTE_SETUP = `
     map.jumpTo({ center: point, zoom: 14.5 });
     placed = true;
   };
-  window.showRoute = (points) => {
+  window.showRoute = (points, found, start) => {
     const isFirst = path.length === 0;
     const before = path.length ? path[path.length - 1][2] : -1;
     path = steady(points);
     if (path.length === 0) return;
     along = measure(path);
     drawn = -1;
+    startLevel = start;
+    levels = found.flatMap((entry) => entry.levels);
+    // Climbs at one place share an angle: the way the user came from.
+    const angles = {};
+    const wasOn = climb ? climbs.indexOf(climb) : -1;
+    climbs = found.map((entry) => {
+      const distance = distanceAt(path, along, entry.levels[0][0]);
+      const back = pointAt(path, along, Math.max(0, distance - 25));
+      const at = pointAt(path, along, distance);
+      angles[entry.place] ??= apart(back, at) > 5 ? direction(back, at) : 0;
+      const view = angles[entry.place];
+      return { ...entry, view, angle: view + CORNER };
+    });
+    if (wasOn >= 0) climb = climbs[wasOn] ?? null;
     if (replay) {
-      replay.clock = replayClock(path);
+      replay.clock = replayClock(path, climbTimes());
       return wake();
     }
     const end = path[path.length - 1][2];
@@ -273,10 +420,16 @@ export const ROUTE_SETUP = `
     wake();
   };
 
+  const climbTimes = () => climbs.map(({ levels: own }) => [own[0][0], own[own.length - 1][0]]);
+
   window.show3d = (on) => {
     in3d = on;
+    climb = null;
+    fadeBuildings(0.5);
+    scale = replay?.scale ?? 1;
     drawn = -1;
-    for (const layer of ['${BUILDINGS_3D}', 'past-wall', 'now-wall', 'light-wall']) {
+    for (const layer of ['${BUILDINGS_3D}', 'past-wall', 'now-wall', 'light-wall',
+      'steps', 'frames', 'cabins', 'glass']) {
       map.setLayoutProperty(layer, 'visibility', on ? 'visible' : 'none');
     }
     map.setLayoutProperty('buildings', 'visibility', on ? 'none' : 'visible');
@@ -303,7 +456,7 @@ export const ROUTE_SETUP = `
   window.openReplay = (open) => {
     if (open === Boolean(replay) || path.length === 0) return;
     const total = along[along.length - 1];
-    const length = Math.min(30, 20 + total / 1000);
+    const length = Math.min(30, 20 + total / 1000) + Math.min(15, 3 * climbs.length);
     const bounds = boundsOf(path);
     const size = apart(bounds.getSouthWest().toArray(), bounds.getNorthEast().toArray());
     const wanted = Math.min(40, total / length / 25);
@@ -312,8 +465,11 @@ export const ROUTE_SETUP = `
     scale = open ? Math.max(1, still ? size / 150 : wanted) : 1;
     replay = open ? {
       at: 0, length, still, speed: 1, playing: false, ended: false,
-      clock: replayClock(path), zoom: FOLLOW.zoom - Math.log2(scale),
+      scale, clock: replayClock(path, climbTimes()), zoom: FOLLOW.zoom - Math.log2(scale),
     } : null;
+    climb = null;
+    fadeBuildings(0.5);
+    towersDrawn = '';
     shown = open ? path[0][2] : path[path.length - 1][2];
     glide = null;
     heading = null;
@@ -388,17 +544,11 @@ interface Props {
   route: RoutePoint[];
   /** When the user paused, in the seconds of the route. */
   pauses: number[];
+  climbs: Climb[];
   /** Metres covered so far. */
   distance: number;
   /** Shows the route again from its start instead of where the user is now. */
   replay: ReplayControl | null;
-}
-
-/** The route as the map page expects it: thinned, and with a mark after each pause. */
-function toPath(route: RoutePoint[], pauses: number[]): number[][] {
-  return thinRoute(route, MAX_DRAWN_POINTS).map((point, i, all) =>
-    i > 0 && isPauseBetween(all[i - 1], point, pauses) ? [...point, 1] : point,
-  );
 }
 
 /** Last position that the phone knows, which needs no new GPS signal. */
@@ -414,15 +564,15 @@ function useStart() {
 }
 
 /** Live map of a workout. It follows the user, and its arrow glides from point to point. */
-export function RouteMap({ route, pauses, distance, replay }: Props) {
+export function RouteMap({ route, pauses, climbs, distance, replay }: Props) {
   const [in3d, setIn3d] = useState(() => workouts.getSetting<boolean>(VIEW_SETTING) ?? true);
   const [following, setFollowing] = useState(true);
   const [recentred, setRecentred] = useState(0);
   const start = useStart();
-  const points = useMemo(
-    () => `showRoute(${JSON.stringify(toPath(route, pauses))})`,
-    [route, pauses],
-  );
+  const points = useMemo(() => {
+    const { path, climbs: placed, start: level } = toScene(route, pauses, climbs);
+    return `showRoute(${JSON.stringify(path)}, ${JSON.stringify(placed)}, ${level})`;
+  }, [route, pauses, climbs]);
   return (
     <View style={styles.map}>
       <MapPage

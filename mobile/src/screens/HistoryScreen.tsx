@@ -78,7 +78,7 @@ function WorkoutCard({ workout, onReplay }: { workout: Workout; onReplay: () => 
       <Text style={styles.muted}>
         {formatDate(workout.started_at)} · {details.join(' · ')}
       </Text>
-      {usesGps(workout.activity_type) && (workout.distance_meters ?? 0) > 0 && (
+      {canReplay(workout) && (
         <Button kind="secondary" title="Replay" onPress={onReplay} />
       )}
       {workout.status === 'rejected' && (
@@ -97,6 +97,12 @@ function WorkoutCard({ workout, onReplay }: { workout: Workout; onReplay: () => 
     </Card>
   );
 }
+
+/** Climbs are only on the phone that recorded them. */
+const canReplay = (workout: Workout) =>
+  workout.activity_type === 'STAIRS'
+    ? workouts.climbs(workout.event_id).length > 0
+    : usesGps(workout.activity_type) && (workout.distance_meters ?? 0) > 0;
 
 function statusLabel({ status, xp_earned }: Workout): string {
   if (status === 'synced') return `+${xp_earned ?? 0} XP`;
