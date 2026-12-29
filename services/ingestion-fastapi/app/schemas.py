@@ -156,6 +156,19 @@ class ActivitySyncResponse(BaseModel):
     results: list[ActivitySyncResult]
 
 
+class ActivityRecord(BaseModel):
+    """Stored activity, for showing a user their own history."""
+
+    event_id: uuid.UUID
+    squad_id: uuid.UUID
+    activity_type: ActivityType
+    distance_meters: float
+    duration_seconds: int
+    xp_earned: int
+    occurred_at: AwareDatetime
+    floors_climbed: int | None = Field(description="Null except for stairs.")
+
+
 class GoalType(StrEnum):
     """What a squad challenge counts."""
 

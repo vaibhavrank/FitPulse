@@ -20,6 +20,18 @@ export interface SyncResult {
   detail: string | null;
 }
 
+/** Activity stored on the server. */
+export interface ActivityRecord {
+  event_id: string;
+  squad_id: string;
+  activity_type: ActivityType;
+  distance_meters: number;
+  duration_seconds: number;
+  xp_earned: number;
+  occurred_at: string;
+  floors_climbed: number | null;
+}
+
 export interface Leaderboard {
   total_xp: number;
   total_activities: number;
@@ -147,6 +159,9 @@ export class FitPulseApi {
 
   shareBuildingFloors = (building: BuildingFloors) =>
     this.post<void>('/buildings/floors', building);
+
+  /** The user's latest activities, from any phone and any earlier install. */
+  activities = () => this.get<ActivityRecord[]>('/activities');
 
   async sync(activities: SyncItem[]): Promise<SyncResult[]> {
     const response = await this.client.request<{ results: SyncResult[] }>(

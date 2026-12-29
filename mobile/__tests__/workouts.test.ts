@@ -86,3 +86,35 @@ test('a database from before stair climbs keeps its workouts', () => {
   updated.addFloors('a', 1);
   expect(updated.current()).toMatchObject({ event_id: 'a', floors_climbed: 1 });
 });
+
+test('a new install gets back earlier workouts without touching the ones on the phone', () => {
+  const store = new WorkoutStore(openTestDatabase());
+  store.start(workout('waiting'));
+  store.finish('waiting', 60, 0);
+  const record = (event_id: string) => ({
+    event_id,
+    squad_id: 'squad',
+    activity_type: 'STAIRS' as const,
+    distance_meters: 0,
+    duration_seconds: 90,
+    xp_earned: 30,
+    occurred_at: new Date(START - 1000).toISOString(),
+    floors_climbed: 6,
+  });
+  const fromServer = [record('waiting'), record('old')];
+  store.restore('user', fromServer);
+  store.restore('user', fromServer);
+
+  const [waiting, old, ...others] = store.history('user');
+  expect(others).toEqual([]);
+  expect(waiting).toMatchObject({ event_id: 'waiting', status: 'pending', activity_type: 'RUN' });
+  expect(old).toMatchObject({
+    event_id: 'old',
+    status: 'synced',
+    started_at: START - 91_000,
+    duration_seconds: 90,
+    xp_earned: 30,
+    floors_climbed: 6,
+  });
+  expect(store.history('other')).toEqual([]);
+});

@@ -1,3 +1,4 @@
+import type { ActivityRecord } from '../api/fitpulse';
 import type { ActivityType, RoutePoint } from '../types';
 
 /** The part of expo-sqlite that is used here, so that tests can supply real SQLite. */
@@ -148,6 +149,31 @@ export class WorkoutStore {
       `status <> 'recording' AND user_id = ? ORDER BY started_at DESC LIMIT 100`,
       [userId],
     );
+  }
+
+  /** Add activities that the server has and this phone does not. */
+  restore(userId: string, activities: ActivityRecord[]) {
+    this.db.withTransactionSync(() => {
+      for (const activity of activities) {
+        // A workout already here may still be waiting for the server's answer.
+        this.db.runSync(
+          `INSERT OR IGNORE INTO workouts (event_id, user_id, squad_id, activity_type,
+             started_at, duration_seconds, status, distance_meters, xp_earned, floors_climbed)
+           VALUES (?, ?, ?, ?, ?, ?, 'synced', ?, ?, ?)`,
+          [
+            activity.event_id,
+            userId,
+            activity.squad_id,
+            activity.activity_type,
+            Date.parse(activity.occurred_at) - activity.duration_seconds * 1000,
+            activity.duration_seconds,
+            activity.distance_meters,
+            activity.xp_earned,
+            activity.floors_climbed,
+          ],
+        );
+      }
+    });
   }
 
   /** The server keeps the route from now on, so the phone's copy is deleted. */

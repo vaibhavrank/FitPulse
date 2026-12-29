@@ -68,7 +68,7 @@ To see an alert, sign in, allow notifications, and complete a challenge with a t
 | Path | Contents |
 | :--- | :--- |
 | `src/recording/` | GPS recording in an Android foreground service. Each point is saved at once, so closing the app loses nothing. |
-| `src/db/` | Workouts and route points in SQLite |
+| `src/db/` | Workouts and route points in SQLite. After a new install or on another phone, the app adds the user's latest 100 workouts from the server. |
 | `src/sync/` | The queue: sends waiting workouts and removes them only after the server has answered |
 | `src/api/` | API client, with token renewal |
 | `src/store/` | Redux state for sign-in and sync |

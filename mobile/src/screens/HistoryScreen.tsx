@@ -10,8 +10,9 @@ import { useAppSelector } from '../store';
 import { ACTIVITY_LABELS, type User, usesGps } from '../types';
 
 export function HistoryScreen({ user }: { user: User }) {
-  const { isSyncing, lastOutcome, revision } = useAppSelector((state) => state.sync);
+  const { isSyncing, lastOutcome, revision, restoredFor, restoreFailed } = useAppSelector((state) => state.sync);
   const history = useMemo(() => workouts.history(user.id), [user.id, revision]);
+  const isRestored = restoredFor === user.id;
   const waiting = history.filter((workout) => workout.status === 'pending').length;
 
   return (
@@ -20,7 +21,11 @@ export function HistoryScreen({ user }: { user: User }) {
       data={history}
       keyExtractor={(workout) => workout.event_id}
       renderItem={({ item }) => <WorkoutCard workout={item} />}
-      ListEmptyComponent={<Text style={styles.muted}>Your finished workouts appear here.</Text>}
+      ListEmptyComponent={
+        isRestored ? (
+          <Text style={styles.muted}>Your finished workouts appear here.</Text>
+        ) : undefined
+      }
       ListHeaderComponent={
         <View style={{ gap: 16 }}>
           <Text style={styles.title}>History</Text>
@@ -39,6 +44,13 @@ export function HistoryScreen({ user }: { user: User }) {
                 onPress={() => void syncNow()}
               />
             </Card>
+          )}
+          {!isRestored && (
+            <Text style={styles.muted}>
+              {restoreFailed
+                ? 'Your earlier workouts could not be loaded. FitPulse will try again.'
+                : 'Loading your earlier workouts...'}
+            </Text>
           )}
         </View>
       }

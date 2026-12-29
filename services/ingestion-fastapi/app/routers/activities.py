@@ -4,28 +4,30 @@ import uuid
 from datetime import timedelta
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, Header, HTTPException, Response, status
+from fastapi import APIRouter, Header, HTTPException, Query, Response, status
 from pydantic import ValidationError
 from sqlalchemy import select
 
 from app.activity_store import ActivityConflictError, store_activity
 from app.dependencies import AppSettings, CurrentUserId, DbSession
 from app.geo import route_distance
-from app.models import SquadMember
+from app.models import RawActivity, SquadMember, as_utc
 from app.schemas import (
     MAX_AVERAGE_SPEED,
     ActivityAcceptedResponse,
     ActivityCompletedEvent,
     ActivityCompleteRequest,
+    ActivityRecord,
     ActivitySyncRequest,
     ActivitySyncResponse,
     ActivitySyncResult,
+    ActivityType,
     RoutePoint,
     SyncedActivity,
     TerritoryClaimedEvent,
 )
 from app.territories import cell_boundary, claimed_cells
-from app.xp import calculate_xp
+from app.xp import calculate_xp, floors_from_xp
 
 router = APIRouter(prefix="/api/v1/activities", tags=["activities"])
 
@@ -45,6 +47,39 @@ def _to_event(
         ),
         event_id=request.event_id,
     )
+
+
+@router.get("")
+def list_activities(
+    user_id: CurrentUserId,
+    db: DbSession,
+    limit: Annotated[int, Query(ge=1, le=100)] = 100,
+) -> list[ActivityRecord]:
+    """Return the user's own latest activities, newest first.
+
+    A phone that lost its copy, or a new one, restores its history from this.
+    """
+    rows = db.scalars(
+        select(RawActivity)
+        .where(RawActivity.user_id == user_id)
+        .order_by(RawActivity.occurred_at.desc())
+        .limit(limit)
+    )
+    return [
+        ActivityRecord(
+            event_id=row.event_id,
+            squad_id=row.squad_id,
+            activity_type=ActivityType(row.activity_type),
+            distance_meters=row.distance_meters,
+            duration_seconds=row.duration_seconds,
+            xp_earned=row.xp_earned,
+            occurred_at=as_utc(row.occurred_at),
+            floors_climbed=floors_from_xp(
+                ActivityType(row.activity_type), row.xp_earned
+            ),
+        )
+        for row in rows
+    ]
 
 
 @router.post(

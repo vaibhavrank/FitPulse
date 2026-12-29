@@ -271,3 +271,48 @@ def test_unbelievable_climbs_are_rejected(
     )
     [result] = response.json()["results"]
     assert (result["status"], result["reason"]) == ("rejected", "invalid")
+
+
+def test_history_lists_own_activities_newest_first(
+    client: TestClient, squad_id: str
+) -> None:
+    run = _workout(squad_id)
+    climb = _workout(
+        squad_id,
+        activity_type="STAIRS",
+        occurred_at="2026-12-21T10:00:00Z",
+        distance_meters=0,
+        floors_climbed=6,
+    )
+    del climb["route"]
+    results = _sync(client, run, climb)
+
+    history = client.get("/api/v1/activities")
+    assert history.status_code == 200, history.text
+    assert [item["event_id"] for item in history.json()] == [
+        climb["event_id"],
+        run["event_id"],
+    ]
+    assert history.json()[0]["floors_climbed"] == 6
+    assert history.json()[1] == {
+        "event_id": run["event_id"],
+        "squad_id": squad_id,
+        "activity_type": "RUN",
+        "distance_meters": results[0]["distance_meters"],
+        "duration_seconds": 400,
+        "xp_earned": 111,
+        "occurred_at": "2026-12-20T10:00:00Z",
+        "floors_climbed": None,
+    }
+    latest = client.get("/api/v1/activities", params={"limit": 1}).json()
+    assert [item["event_id"] for item in latest] == [climb["event_id"]]
+
+
+def test_history_needs_sign_in_and_hides_other_users(
+    client: TestClient, squad_id: str
+) -> None:
+    _sync(client, _workout(squad_id))
+    other = client.get("/api/v1/activities", headers=sign_up(client))
+    assert other.json() == []
+    del client.headers["Authorization"]
+    assert client.get("/api/v1/activities").status_code == 401

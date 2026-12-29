@@ -13,14 +13,14 @@ const pushEnabled = existsSync(googleServicesFile);
 const config: ExpoConfig = {
   name: 'FitPulse',
   slug: 'fitpulse',
-  version: '0.5.0',
+  version: '0.5.1',
   orientation: 'portrait',
   icon: './assets/icon.png',
   userInterfaceStyle: 'light',
   android: {
     package: 'com.vaibhavrank.fitpulse',
     // Increase for every release. Phones refuse to go back to a lower number.
-    versionCode: 7,
+    versionCode: 8,
     // expo-sensors asks for this to count steps, which the app does not do.
     blockedPermissions: ['android.permission.ACTIVITY_RECOGNITION'],
     ...(pushEnabled && { googleServicesFile }),

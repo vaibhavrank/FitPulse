@@ -90,6 +90,11 @@ test('workouts finished offline are scored exactly once after reconnecting', asy
   const history = store.history(user.id);
   expect(history[0].distance_meters).toBeCloseTo(measuredOnPhone, 0);
 
+  // Installing the app again starts with an empty database.
+  const reinstalled = new WorkoutStore(openTestDatabase());
+  reinstalled.restore(user.id, await api.activities());
+  expect(reinstalled.history(user.id)).toEqual(history);
+
   await waitForActivities(api, squad.id, 3);
   // Leave time for a second copy to arrive, if there were one.
   await new Promise((resolve) => setTimeout(resolve, 3000));

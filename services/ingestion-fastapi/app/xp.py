@@ -23,3 +23,10 @@ def calculate_xp(
     if activity_type is ActivityType.HIIT:
         return duration_seconds // HIIT_SECONDS_PER_XP
     return int(distance_meters // METERS_PER_XP[activity_type])
+
+
+def floors_from_xp(activity_type: ActivityType, xp_earned: int) -> int | None:
+    """Return the floors of a stored stair climb; only its XP is stored."""
+    if activity_type is not ActivityType.STAIRS:
+        return None
+    return xp_earned // XP_PER_FLOOR
