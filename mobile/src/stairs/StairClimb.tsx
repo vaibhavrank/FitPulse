@@ -3,6 +3,7 @@ import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { Button, ErrorText, Stat, styles } from '../components/ui';
+import { WorkoutButtons } from '../components/WorkoutButtons';
 import { workouts } from '../db';
 import type { Workout } from '../db/workouts';
 import { formatDuration, formatFloors } from '../format';
@@ -16,13 +17,26 @@ export const STAIR_GOAL = 'stair_goal';
 interface Props {
   workout: Workout;
   seconds: number;
+  paused: boolean;
   busy: boolean;
   error: string | null;
+  onPause: () => void;
+  onResume: () => void;
   onFinish: () => void;
   onDiscard: () => void;
 }
 
-export function StairClimb({ workout, seconds, busy, error, onFinish, onDiscard }: Props) {
+export function StairClimb({
+  workout,
+  seconds,
+  paused,
+  busy,
+  error,
+  onPause,
+  onResume,
+  onFinish,
+  onDiscard,
+}: Props) {
   // Android stops the pressure readings when the screen goes off.
   useKeepAwake();
   const [floors, setFloors] = useState(workout.floors_climbed ?? 0);
@@ -32,12 +46,12 @@ export function StairClimb({ workout, seconds, busy, error, onFinish, onDiscard 
     workouts.addFloors(workout.event_id, added);
     setFloors(workouts.current()?.floors_climbed ?? 0);
   };
-  const counts = useFloorCounter(addFloors);
+  const counts = useFloorCounter(addFloors, paused);
 
   return (
     <View style={[styles.screen, styles.grow]}>
       <View style={own.banner}>
-        <Text style={own.bannerTitle}>Stair climb</Text>
+        <Text style={own.bannerTitle}>{paused ? 'Stair climb · Paused' : 'Stair climb'}</Text>
         <Text style={own.bannerText}>{progress(floors, goal)}</Text>
       </View>
       <ClimbDrawing floors={floors} />
@@ -68,14 +82,22 @@ export function StairClimb({ workout, seconds, busy, error, onFinish, onDiscard 
       </View>
       {counts !== null && (
         <Text style={styles.muted}>
-          {counts
+          {paused
+            ? 'Floors are not counted while the workout is paused.'
+            : counts
             ? 'Floors are counted as you climb. Keep this screen open, and correct the number if it is wrong.'
             : 'This phone has no air pressure sensor. Tap +1 at each floor.'}
         </Text>
       )}
       <ErrorText>{error}</ErrorText>
-      <Button title="Finish" busy={busy} onPress={onFinish} />
-      <Button kind="danger" title="Discard" disabled={busy} onPress={onDiscard} />
+      <WorkoutButtons
+        paused={paused}
+        busy={busy}
+        onPause={onPause}
+        onResume={onResume}
+        onFinish={onFinish}
+        onDiscard={onDiscard}
+      />
     </View>
   );
 }

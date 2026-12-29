@@ -30,6 +30,11 @@ export interface Workout {
   floors_climbed: number | null;
 }
 
+interface Break {
+  paused_at: number;
+  resumed_at: number | null;
+}
+
 /** The server accepts workouts of up to 24 hours. */
 const MAX_DURATION_SECONDS = 24 * 60 * 60;
 
@@ -62,6 +67,14 @@ export class WorkoutStore {
         seconds REAL NOT NULL
       );
       CREATE INDEX IF NOT EXISTS points_by_workout ON points (event_id, id);
+      -- Times in milliseconds. A pause that is still going on has no resumed_at.
+      CREATE TABLE IF NOT EXISTS pauses (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        event_id TEXT NOT NULL,
+        paused_at INTEGER NOT NULL,
+        resumed_at INTEGER
+      );
+      CREATE INDEX IF NOT EXISTS pauses_by_workout ON pauses (event_id, id);
       CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     `);
     // Phones that had the app before stair climbs have a table without this column.
@@ -88,9 +101,19 @@ export class WorkoutStore {
     const workout = this.current();
     if (!workout) return;
     this.db.withTransactionSync(() => {
+      const breaks = this.breaks(workout.event_id);
       let last = this.points(workout.event_id, { onlyLast: true })[0]?.[2] ?? -1;
       for (const { longitude, latitude, timestamp } of positions) {
-        const seconds = Math.round((timestamp - workout.started_at) / 100) / 10;
+        if (breaks.some((b) => timestamp > b.paused_at && timestamp < (b.resumed_at ?? Infinity))) {
+          continue;
+        }
+        const seconds = tenths(activeSeconds(workout, breaks, timestamp));
+        // A point at the very moment of a pause would count as recorded before it.
+        const resumed = breaks.some(
+          (b) => b.resumed_at !== null && timestamp >= b.resumed_at &&
+            seconds <= tenths(activeSeconds(workout, breaks, b.paused_at)),
+        );
+        if (resumed) continue;
         // Android may first deliver a position from before the start, or repeat one.
         if (seconds < 0 || seconds <= last || seconds > MAX_DURATION_SECONDS) continue;
         this.db.runSync(
@@ -100,6 +123,42 @@ export class WorkoutStore {
         last = seconds;
       }
     });
+  }
+
+  /** Stop the clock. Does nothing if the workout is paused already. */
+  pause(eventId: string, now: number) {
+    if (this.isPaused(eventId)) return;
+    this.db.runSync('INSERT INTO pauses (event_id, paused_at) VALUES (?, ?)', [eventId, now]);
+  }
+
+  resume(eventId: string, now: number) {
+    this.db.runSync(
+      'UPDATE pauses SET resumed_at = MAX(paused_at, ?) WHERE event_id = ? AND resumed_at IS NULL',
+      [now, eventId],
+    );
+  }
+
+  isPaused(eventId: string): boolean {
+    return this.breaks(eventId).at(-1)?.resumed_at === null;
+  }
+
+  /** Seconds since the start, without the time spent in pauses. */
+  elapsed(workout: Workout, now: number): number {
+    return activeSeconds(workout, this.breaks(workout.event_id), now);
+  }
+
+  /** When the user paused, in the same seconds as the points of the route. */
+  pauses(workout: Workout): number[] {
+    const breaks = this.breaks(workout.event_id);
+    const times = breaks.map((b) => tenths(activeSeconds(workout, breaks, b.paused_at)));
+    return [...new Set(times)];
+  }
+
+  private breaks(eventId: string): Break[] {
+    return this.db.getAllSync<Break>(
+      'SELECT paused_at, resumed_at FROM pauses WHERE event_id = ? ORDER BY id',
+      [eventId],
+    );
   }
 
   /** Add or, with a negative number, take away floors of the stair climb in progress. */
@@ -132,7 +191,7 @@ export class WorkoutStore {
 
   discard(eventId: string) {
     this.db.withTransactionSync(() => {
-      this.db.runSync('DELETE FROM points WHERE event_id = ?', [eventId]);
+      this.deleteRoute(eventId);
       this.db.runSync('DELETE FROM workouts WHERE event_id = ?', [eventId]);
     });
   }
@@ -184,8 +243,13 @@ export class WorkoutStore {
          WHERE event_id = ?`,
         [distanceMeters, xp, eventId],
       );
-      this.db.runSync('DELETE FROM points WHERE event_id = ?', [eventId]);
+      this.deleteRoute(eventId);
     });
+  }
+
+  private deleteRoute(eventId: string) {
+    this.db.runSync('DELETE FROM points WHERE event_id = ?', [eventId]);
+    this.db.runSync('DELETE FROM pauses WHERE event_id = ?', [eventId]);
   }
 
   markRejected(eventId: string, detail: string | null) {
@@ -222,6 +286,16 @@ export class WorkoutStore {
     return this.db.getAllSync<Workout>(`SELECT * FROM workouts WHERE ${where}`, params);
   }
 }
+
+function activeSeconds({ started_at }: Workout, breaks: Break[], now: number): number {
+  const paused = breaks.reduce(
+    (total, b) => total + Math.max(0, Math.min(now, b.resumed_at ?? now) - b.paused_at),
+    0,
+  );
+  return (now - started_at - paused) / 1000;
+}
+
+const tenths = (seconds: number) => Math.round(seconds * 10) / 10;
 
 /** Six decimals are about 10 cm. */
 const round6 = (degrees: number) => Math.round(degrees * 1e6) / 1e6;

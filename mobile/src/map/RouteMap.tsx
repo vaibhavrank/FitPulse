@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { workouts } from '../db';
-import { thinRoute } from '../geo';
+import { isPauseBetween, thinRoute } from '../geo';
 import { colors } from '../theme';
 import type { RoutePoint } from '../types';
 import { LocateButton, ViewSwitch } from './MapControls';
@@ -85,6 +85,14 @@ export const ROUTE_SETUP = `
   /** How much of the path is in 'past'. */
   let drawn = -1;
 
+  /**
+   * The replay that is open: 'at' and 'length' in seconds of watching, and 'clock' from
+   * replayClock. 'zoom' is further out for long routes, so that the ground does not rush by.
+   */
+  let replay = null;
+  /** Makes the raised path as large on the screen as it is close up. */
+  let scale = 1;
+
   let in3d = false;
   let following = true;
   let placed = false;
@@ -97,45 +105,52 @@ export const ROUTE_SETUP = `
 
   /** The raised path ends just behind the arrow, so that it never hides it. */
   const GAP = 6;
-  const heightAt = (behind) => 1 + 8 * Math.max(0, 1 - behind / RAISED);
+  const heightAt = (behind) => scale * (1 + 8 * Math.max(0, 1 - behind / (RAISED * scale)));
   /** Strips of a part of the path, higher towards the user. */
   function wall(from, to, head, kind, extra) {
     let at = from;
-    return strips(between(path, along, Math.max(0, from), Math.max(0, to)), 3.5).map(({ ring, length }) => {
-      at += length;
-      return feature('Polygon', [ring], { kind, top: heightAt(head - at) + extra });
-    });
+    return between(path, along, Math.max(0, from), Math.max(0, to))
+      .flatMap((part) => strips(part, 3.5 * scale))
+      .map(({ ring, length }) => {
+        at += length;
+        return feature('Polygon', [ring], { kind, top: heightAt(head - at) + extra });
+      });
   }
 
+  const lines = (from, to, kind) =>
+    between(path, along, from, to).map((part) => feature('LineString', part, { kind }));
+
   function draw(time) {
+    const gap = GAP * scale;
     const head = distanceAt(path, along, shown);
     const here = pointAt(path, along, head);
     pointer.setLngLat(here).addTo(map);
 
     const done = lastUpTo(along, head);
-    if (done !== drawn) {
+    // A replay passes many points a second, too many to draw the whole path at each.
+    const isFar = !replay || drawn < 0 || done < drawn || along[done] - along[drawn] > 25 * scale;
+    if (done !== drawn && isFar) {
       drawn = done;
-      const past = path.slice(0, done + 1).map((point) => point.slice(0, 2));
-      map.getSource('past').setData(collection(past.length < 2 ? [] : [
-        feature('LineString', past, { kind: 'line' }),
-        ...(in3d ? wall(along[done] - RAISED, along[done] - GAP, along[done], 'wall', 0) : []),
+      map.getSource('past').setData(collection([
+        ...lines(0, along[done], 'line'),
+        ...(in3d ? wall(along[done] - RAISED * scale, along[done] - gap, along[done], 'wall', 0) : []),
       ]));
     }
     const features = [];
-    if (head > along[done]) {
-      features.push(feature('LineString', between(path, along, along[done], head), { kind: 'line' }));
-      if (in3d) features.push(...wall(along[done] - GAP, head - GAP, head, 'wall', 0));
+    if (head > along[drawn]) {
+      features.push(...lines(along[drawn], head, 'line'));
+      if (in3d) features.push(...wall(along[drawn] - gap, head - gap, head, 'wall', 0));
     }
     if (lightsOn(time)) {
-      const reach = Math.min(LIGHT.reach, head);
-      const end = in3d ? head - GAP : head;
+      const reach = Math.min(LIGHT.reach * scale, head);
+      const end = in3d ? head - gap : head;
       const to = end - reach * (1 - (time % LIGHT.time) / LIGHT.time);
-      const from = Math.max(0, to - LIGHT.length);
+      const from = Math.max(0, to - LIGHT.length * scale);
       if (to - from > 1) {
-        features.push(in3d
-          ? feature('MultiPolygon', wall(from, to, head, '', 0).map((f) => f.geometry.coordinates),
-            { kind: 'light-wall', top: heightAt(head - to) + 0.6 })
-          : feature('LineString', between(path, along, from, to), { kind: 'light' }));
+        features.push(...(in3d
+          ? [feature('MultiPolygon', wall(from, to, head, '', 0).map((f) => f.geometry.coordinates),
+            { kind: 'light-wall', top: heightAt(head - to) + 0.6 * scale })]
+          : lines(from, to, 'light')));
       }
     }
     map.getSource('now').setData(collection(features));
@@ -146,20 +161,22 @@ export const ROUTE_SETUP = `
 
   /** Turns the arrow, and the camera with it, smoothly. */
   function steer(head, here, elapsed) {
-    const back = pointAt(path, along, Math.max(0, head - 12));
-    if (apart(back, here) > 2) {
-      const target = direction(back, here);
+    const back = pointAt(path, along, Math.max(0, head - 12 * scale));
+    // A replay knows where the path goes next, so it can turn in time.
+    const next = replay ? pointAt(path, along, head + 12 * scale) : here;
+    if (apart(back, next) > 2) {
+      const target = direction(back, next);
       heading = heading === null || calm
         ? target
         : heading + turn(heading, target) * (1 - Math.exp(-elapsed / 450));
     }
     pointer.setRotation(heading ?? 0);
-    if (!in3d || !following || touched) return false;
+    if (showsAll() || !following || touched) return false;
     const part = calm || !placed ? 1 : 1 - Math.exp(-elapsed / 350);
     const center = map.getCenter();
     const bearing = map.getBearing();
     const left = [
-      turn(bearing, heading ?? 0), FOLLOW.pitch - map.getPitch(), FOLLOW.zoom - map.getZoom(),
+      turn(bearing, heading ?? 0), FOLLOW.pitch - map.getPitch(), (replay ? replay.zoom : FOLLOW.zoom) - map.getZoom(),
     ];
     map.jumpTo({
       center: mix(center.toArray(), here, part),
@@ -190,20 +207,35 @@ export const ROUTE_SETUP = `
       shown = glide.from + (glide.to - glide.from) * Math.max(0, part);
       if (part === 1) glide = null;
     }
+    if (replay?.playing) {
+      replay.at = Math.min(replay.length, replay.at + (elapsed / 1000) * replay.speed);
+      shown = replayTime(path, replay.clock, replay.at / replay.length);
+      lastPoint = time;
+      if (replay.at === replay.length) {
+        replay.playing = false;
+        replay.ended = true;
+        lastPoint = -Infinity;
+        if (following) overview();
+      }
+      tellReplay(replay.ended);
+    }
     const { head, here } = draw(time);
     const turning = steer(head, here, elapsed);
     arrow.classList.toggle('moving', lightsOn(time));
-    if (glide || turning || lightsOn(time)) wake();
+    if (glide || turning || lightsOn(time) || replay?.playing) wake();
   }
 
-  /** From above: the whole route, with north at the top. */
+  /** Whether the camera stands still with the whole route in view, instead of following. */
+  const showsAll = () => !in3d || Boolean(replay && (replay.still || replay.ended));
+  const boundsOf = (points) => points.reduce(
+    (box, point) => box.extend(point.slice(0, 2)), new maplibregl.LngLatBounds());
+
+  /** The whole route, with north at the top. From above, or at an angle at the end of a replay. */
   function overview() {
-    const bounds = path.reduce(
-      (box, point) => box.extend(point.slice(0, 2)), new maplibregl.LngLatBounds());
     map.setPadding({ top: 0, bottom: 0, left: 0, right: 0 });
-    map.fitBounds(bounds, {
+    map.fitBounds(boundsOf(path), {
       padding: { top: 90, bottom: 40, left: 40, right: 40 },
-      maxZoom: 16.5, pitch: 0, bearing: 0, animate: placed && !calm, duration: 900,
+      maxZoom: 16.5, pitch: replay && in3d ? 45 : 0, bearing: 0, animate: placed && !calm, duration: 900,
     });
     placed = true;
   }
@@ -221,6 +253,10 @@ export const ROUTE_SETUP = `
     if (path.length === 0) return;
     along = measure(path);
     drawn = -1;
+    if (replay) {
+      replay.clock = replayClock(path);
+      return wake();
+    }
     const end = path[path.length - 1][2];
     const left = along[along.length - 1] - distanceAt(path, along, shown);
     if (isFirst || calm || left > 200) {
@@ -251,7 +287,58 @@ export const ROUTE_SETUP = `
     send({ type: 'following', following });
     if (path.length === 0) return;
     map.stop();
-    if (!in3d) overview();
+    if (showsAll()) overview();
+    wake();
+  };
+
+  let told = 0;
+  /** Tells the app how far the replay is, about 10 times a second. */
+  function tellReplay(now) {
+    if (!now && performance.now() - told < 100) return;
+    told = performance.now();
+    const { at, length, ended } = replay;
+    send({ type: 'replay', part: at / length, seconds: shown, ended });
+  }
+  /** Opens a replay at the start of the route, or closes it and goes back to the user. */
+  window.openReplay = (open) => {
+    if (open === Boolean(replay) || path.length === 0) return;
+    const total = along[along.length - 1];
+    const length = Math.min(30, 20 + total / 1000);
+    const bounds = boundsOf(path);
+    const size = apart(bounds.getSouthWest().toArray(), bounds.getNorthEast().toArray());
+    const wanted = Math.min(40, total / length / 25);
+    // Following many laps of a small place would only spin the camera.
+    const still = wanted > Math.max(1, size / 80);
+    scale = open ? Math.max(1, still ? size / 150 : wanted) : 1;
+    replay = open ? {
+      at: 0, length, still, speed: 1, playing: false, ended: false,
+      clock: replayClock(path), zoom: FOLLOW.zoom - Math.log2(scale),
+    } : null;
+    shown = open ? path[0][2] : path[path.length - 1][2];
+    glide = null;
+    heading = null;
+    placed = false;
+    drawn = -1;
+    lastPoint = -Infinity;
+    follow();
+  };
+  window.playReplay = (playing, speed) => {
+    if (!replay) return;
+    if (playing && replay.ended) {
+      Object.assign(replay, { at: 0, ended: false });
+      placed = false;
+      drawn = -1;
+      follow();
+    }
+    Object.assign(replay, { playing, speed });
+    wake();
+  };
+  window.seekReplay = (part) => {
+    if (!replay) return;
+    if (replay.ended) map.stop();
+    Object.assign(replay, { at: part * replay.length, ended: false });
+    shown = replayTime(path, replay.clock, part);
+    tellReplay(true);
     wake();
   };
   for (const gesture of ['dragstart', 'zoomstart', 'rotatestart', 'pitchstart']) {
@@ -281,10 +368,37 @@ export const ROUTE_SETUP = `
   };
 `;
 
+export interface ReplayProgress {
+  /** From 0 to 1. */
+  part: number;
+  /** Seconds since the start of the workout. */
+  seconds: number;
+  ended: boolean;
+}
+
+export interface ReplayControl {
+  playing: boolean;
+  speed: number;
+  /** Where the user moved the replay to. The count tells apart moves to the same place. */
+  seek: { part: number; count: number };
+  onProgress: (progress: ReplayProgress) => void;
+}
+
 interface Props {
   route: RoutePoint[];
+  /** When the user paused, in the seconds of the route. */
+  pauses: number[];
   /** Metres covered so far. */
   distance: number;
+  /** Shows the route again from its start instead of where the user is now. */
+  replay: ReplayControl | null;
+}
+
+/** The route as the map page expects it: thinned, and with a mark after each pause. */
+function toPath(route: RoutePoint[], pauses: number[]): number[][] {
+  return thinRoute(route, MAX_DRAWN_POINTS).map((point, i, all) =>
+    i > 0 && isPauseBetween(all[i - 1], point, pauses) ? [...point, 1] : point,
+  );
 }
 
 /** Last position that the phone knows, which needs no new GPS signal. */
@@ -300,14 +414,14 @@ function useStart() {
 }
 
 /** Live map of a workout. It follows the user, and its arrow glides from point to point. */
-export function RouteMap({ route, distance }: Props) {
+export function RouteMap({ route, pauses, distance, replay }: Props) {
   const [in3d, setIn3d] = useState(() => workouts.getSetting<boolean>(VIEW_SETTING) ?? true);
   const [following, setFollowing] = useState(true);
   const [recentred, setRecentred] = useState(0);
   const start = useStart();
   const points = useMemo(
-    () => `showRoute(${JSON.stringify(thinRoute(route, MAX_DRAWN_POINTS))})`,
-    [route],
+    () => `showRoute(${JSON.stringify(toPath(route, pauses))})`,
+    [route, pauses],
   );
   return (
     <View style={styles.map}>
@@ -319,10 +433,16 @@ export function RouteMap({ route, distance }: Props) {
           points,
           `showKilometres(${Math.floor(distance / 1000)})`,
           `follow(${recentred})`,
+          `openReplay(${replay !== null})`,
+          `seekReplay(${replay?.seek.part ?? 0}, ${replay?.seek.count ?? 0})`,
+          `playReplay(${replay?.playing ?? false}, ${replay?.speed ?? 1})`,
         ]}
         onMessage={(message) => {
           if (message.type === 'following') {
             setFollowing((message as { type: string; following: boolean }).following);
+          }
+          if (message.type === 'replay') {
+            replay?.onProgress(message as { type: string } & ReplayProgress);
           }
         }}
       />

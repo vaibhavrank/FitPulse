@@ -39,15 +39,27 @@ export async function resumeWorkout() {
   await startTracking();
 }
 
+/** Stop the clock and GPS. */
+export async function pauseWorkout(workout: Workout) {
+  workouts.pause(workout.event_id, Date.now());
+  await stopTracking();
+}
+
+export async function endPause(workout: Workout) {
+  // If GPS cannot start, the workout stays paused.
+  if (usesGps(workout.activity_type)) await resumeWorkout();
+  workouts.resume(workout.event_id, Date.now());
+}
+
 export async function finishWorkout(workout: Workout) {
-  const interrupted = !(await isTracking(workout));
+  const interrupted = !workouts.isPaused(workout.event_id) && !(await isTracking(workout));
   await stopTracking();
   const route = workouts.points(workout.event_id);
   // After an interruption nobody knows when the workout ended, so use the last point.
   const seconds = interrupted
     ? (route.at(-1)?.[2] ?? 1)
-    : (Date.now() - workout.started_at) / 1000;
-  const distance = route.length > 1 ? routeDistance(route, workout.activity_type) : 0;
+    : workouts.elapsed(workout, Date.now());
+  const distance = routeDistance(route, workout.activity_type, workouts.pauses(workout));
   workouts.finish(workout.event_id, seconds, distance);
 }
 

@@ -1,7 +1,7 @@
 import { PATH_SCRIPT } from '../src/map/path';
 
-const { apart, between, direction, distanceAt, measure, pointAt, steady, strips, turn } = new Function(
-  `${PATH_SCRIPT}; return { apart, between, direction, distanceAt, measure, pointAt, steady, strips, turn };`,
+const { apart, between, direction, distanceAt, measure, pointAt, steady, strips, turn, replayClock, replayTime } = new Function(
+  `${PATH_SCRIPT}; return { apart, between, direction, distanceAt, measure, pointAt, steady, strips, turn, replayClock, replayTime };`,
 )();
 
 /** About 111 m to the north in 10 s, then as far again in 30 s. */
@@ -17,7 +17,8 @@ test('finds where the arrow is at a time between two GPS points', () => {
 });
 
 test('cuts a part out of the path, with the bends inside it', () => {
-  const part = between(PATH, along, 50, 150);
+  const [part, ...others] = between(PATH, along, 50, 150);
+  expect(others).toHaveLength(0);
   expect(part).toHaveLength(3);
   expect(apart(part[0], part[2])).toBeCloseTo(100);
 });
@@ -42,4 +43,29 @@ test('makes strips of the right width and skips points in the same place', () =>
   expect(others).toHaveLength(0);
   expect(apart(strip.ring[1], strip.ring[2])).toBeCloseTo(3);
   expect(strip.ring).toHaveLength(5);
+});
+
+test('the way covered during a pause is neither drawn nor counted', () => {
+  // Paused at the second point, and resumed about 111 m to the east.
+  const path = [[77, 0, 0], [77, 0.001, 10], [77.001, 0.001, 12, 1], [77.001, 0.002, 22]];
+  const distances = measure(path);
+  expect(distances[3]).toBeCloseTo(222.64);
+  expect(between(path, distances, 0, distances[3])).toEqual([
+    [[77, 0], [77, 0.001]],
+    [[77.001, 0.001], [77.001, 0.002]],
+  ]);
+  // Up to the pause, it ends where the user paused.
+  expect(between(path, distances, 0, distances[1])).toEqual([[[77, 0], [77, 0.001]]]);
+  expect(steady(path)).toEqual(path);
+});
+
+test('a replay covers the whole workout but cuts long stops short', () => {
+  // Three seconds between points, except for a stop of ten minutes.
+  const times = [0, 3, 6, 9, 609, 612, 615];
+  const path = times.map((seconds, i) => [77, i / 1000, seconds]);
+  const clock = replayClock(path);
+  expect(clock.at(-1)).toBe(15 + 12);
+  expect(replayTime(path, clock, 0)).toBe(0);
+  expect(replayTime(path, clock, 1)).toBe(615);
+  expect(replayTime(path, clock, 15 / 27)).toBeCloseTo(309);
 });

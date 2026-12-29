@@ -316,3 +316,38 @@ def test_history_needs_sign_in_and_hides_other_users(
     assert other.json() == []
     del client.headers["Authorization"]
     assert client.get("/api/v1/activities").status_code == 401
+
+
+def test_sync_leaves_out_the_way_covered_during_a_pause(
+    client: TestClient, squad_id: str, sqlite_session_factory: sessionmaker[Session]
+) -> None:
+    # Paused at the fifth point, for as long as it took to get to the seventh.
+    moved = [*ROUTE[:5], *([lon, lat, t - 79] for lon, lat, t in ROUTE[6:])]
+    paused_at = ROUTE[4][2]
+    [result, bad] = _sync(
+        client,
+        _workout(squad_id, route=moved, pauses=[paused_at]),
+        _workout(squad_id, pauses=[-1]),
+    )
+
+    assert result["distance_meters"] == pytest.approx(8 * 111.2, abs=1)
+    assert bad["reason"] == "invalid"
+    with sqlite_session_factory() as session:
+        stored = session.scalars(select(ActivityRoute)).one()
+    assert stored.pauses == [paused_at]
+
+
+def test_the_route_of_a_past_activity_can_be_read_by_its_user_only(
+    client: TestClient, squad_id: str
+) -> None:
+    run = _workout(squad_id, pauses=[160])
+    without_gps = _workout(squad_id, distance_meters=1000)
+    del without_gps["route"]
+    _sync(client, run, without_gps)
+
+    url = "/api/v1/activities/{}/route"
+    own = client.get(url.format(run["event_id"]))
+    assert own.json() == {"points": ROUTE, "pauses": [160]}
+    assert client.get(url.format(without_gps["event_id"])).status_code == 404
+    other = client.get(url.format(run["event_id"]), headers=sign_up(client))
+    assert other.status_code == 404

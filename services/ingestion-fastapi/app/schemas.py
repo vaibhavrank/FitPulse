@@ -112,6 +112,10 @@ class SyncedActivity(BaseModel):
     route: list[RoutePoint] | None = Field(
         default=None, min_length=2, max_length=20_000
     )
+    # When the user paused, in the seconds of the route, which leave out paused time.
+    pauses: list[Annotated[float, Field(ge=0, le=MAX_DURATION_SECONDS)]] = Field(
+        default_factory=list, max_length=1000
+    )
     floors_climbed: int | None = None
 
     @model_validator(mode="after")
@@ -167,6 +171,13 @@ class ActivityRecord(BaseModel):
     xp_earned: int
     occurred_at: AwareDatetime
     floors_climbed: int | None = Field(description="Null except for stairs.")
+
+
+class ActivityRouteResponse(BaseModel):
+    """Recorded route of an activity, for replaying it."""
+
+    points: list[RoutePoint]
+    pauses: list[float] = Field(description="Seconds since the start, as in points.")
 
 
 class GoalType(StrEnum):

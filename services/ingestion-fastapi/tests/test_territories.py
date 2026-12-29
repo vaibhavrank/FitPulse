@@ -110,3 +110,21 @@ def test_cell_boundary_is_a_closed_longitude_latitude_ring() -> None:
     ring = cell_boundary(h3.latlng_to_cell(12.97, 77.59, 9))
     assert ring[0] == ring[-1]
     assert all(77 < lon < 78 and 12 < lat < 13.5 for lon, lat in ring)
+
+
+def test_a_loop_with_a_pause_counts_only_if_resumed_at_the_same_place() -> None:
+    points = route(*square(1500), spacing=20)
+    middle = len(points) // 2
+    paused_at = points[middle][2]
+    assert claimed_cells(points, 10, [paused_at]).keys() == cells(points)
+    # Resumed 300 m further on, after moving while paused.
+    moved = [*points[: middle + 1], *points[middle + 15 :]]
+    assert claimed_cells(moved, 10)
+    assert claimed_cells(moved, 10, [paused_at]) == {}
+
+
+def test_a_loop_after_a_pause_still_counts() -> None:
+    before = route((9000, 0), (9300, 0))
+    paused_at = before[-1][2]
+    after = [(lon, lat, t + paused_at + 1) for lon, lat, t in route(*square(1500))]
+    assert claimed_cells([*before, *after], 10, [paused_at]).keys() == cells(after)

@@ -1,6 +1,7 @@
 /**
  * Geometry of a route, as JavaScript for the map page. A route is a list of
- * [longitude, latitude, seconds]. Distances are in metres.
+ * [longitude, latitude, seconds]. A 1 as fourth value marks the first point after a
+ * pause; the way to it is neither drawn nor counted. Distances are in metres.
  */
 export const PATH_SCRIPT = `
   const METRES = 111320;
@@ -18,15 +19,15 @@ export const PATH_SCRIPT = `
 
   /** Evens out the small sideways errors of GPS. Only for drawing. */
   const steady = (path) => path.map((point, i) => {
-    if (i === 0 || i === path.length - 1) return point;
-    const middle = mix(path[i - 1], path[i + 1], 0.5);
-    return [...mix(point, middle, 0.5).slice(0, 2), point[2]];
+    if (i === 0 || i === path.length - 1 || point[3] || path[i + 1][3]) return point;
+    const middle = mix(path[i - 1].slice(0, 2), path[i + 1], 0.5);
+    return [...mix(point.slice(0, 2), middle, 0.5), point[2]];
   });
 
   /** Distance from the start to each point. */
   function measure(path) {
     let total = 0;
-    return path.map((point, i) => (total += i ? apart(path[i - 1], point) : 0));
+    return path.map((point, i) => (total += i && !point[3] ? apart(path[i - 1], point) : 0));
   }
   /** Index of the last value that is not above the limit, in an ascending list. */
   function lastUpTo(values, limit) {
@@ -52,14 +53,39 @@ export const PATH_SCRIPT = `
     const part = Math.max(0, distance - along[i]) / (along[i + 1] - along[i]);
     return mix(path[i].slice(0, 2), path[i + 1].slice(0, 2), part);
   }
-  /** The part of the route between two distances. */
+  /** The part of the route between two distances, as one line for each stretch without a pause. */
   function between(path, along, from, to) {
-    const inside = path.filter((_, i) => along[i] > from && along[i] < to);
-    return [
-      pointAt(path, along, from),
-      ...inside.map((point) => point.slice(0, 2)),
-      pointAt(path, along, to),
-    ];
+    if (to <= from) return [];
+    const lines = [[pointAt(path, along, from)]];
+    path.forEach((point, i) => {
+      if (along[i] <= from || along[i] >= to) return;
+      if (point[3]) lines.push([]);
+      lines[lines.length - 1].push(point.slice(0, 2));
+    });
+    // Where a pause began and where it ended are at the same distance; this is where it began.
+    const end = along.indexOf(to);
+    lines[lines.length - 1].push(end < 0 ? pointAt(path, along, to) : path[end].slice(0, 2));
+    return lines;
+  }
+
+  /**
+   * How far a replay is at each point, in seconds of the workout. Long stops are cut short,
+   * because nothing moves then.
+   */
+  function replayClock(path) {
+    const steps = path.map((point, i) => (i && !point[3] ? point[2] - path[i - 1][2] : 0));
+    const usual = steps.filter((step) => step > 0).sort((a, b) => a - b);
+    const longest = Math.max(10, 4 * (usual[Math.floor(usual.length / 2)] || 0));
+    let total = 0;
+    return steps.map((step) => (total += Math.min(step, longest)));
+  }
+  /** Time in the workout when a part of the replay, from 0 to 1, has been shown. */
+  function replayTime(path, clock, part) {
+    const value = part * clock[clock.length - 1];
+    const i = lastUpTo(clock, value);
+    if (i === path.length - 1) return path[i][2];
+    const share = (value - clock[i]) / (clock[i + 1] - clock[i]);
+    return path[i][2] + (path[i + 1][2] - path[i][2]) * share;
   }
   /** One flat strip for each piece of a line, to be raised from the ground. */
   function strips(line, width) {

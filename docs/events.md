@@ -32,6 +32,7 @@
 ```
 
 - `route` holds 2 to 20,000 points as `[longitude, latitude, seconds since the start]`, in time order. The server calculates the distance from it and skips points that would need an impossible speed to reach. The route is stored but is not part of the event.
+- `pauses` is optional and lists when the user paused, such as `[150]`, in the seconds of the route. These leave out paused time, as does `duration_seconds`. The way between the last point before a pause and the first one after it does not count. A loop that includes a pause claims areas only if the user resumed within 25 m of where they had paused.
 - A workout without GPS sends `distance_meters` instead of `route`.
 - A `STAIRS` workout sends `distance_meters: 0` and `floors_climbed`, which no other type may send. The server gives 5 XP a floor and refuses more than one floor every 3 seconds. Floors are not part of the event: `xp_earned / 5` gives them back.
 - `event_id` is required. Sending a batch again is safe.

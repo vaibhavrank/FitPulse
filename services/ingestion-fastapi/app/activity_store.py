@@ -40,6 +40,7 @@ def store_activity(
     trace_id: str,
     correlation_id: str,
     route: Sequence[RoutePoint] | None = None,
+    pauses: Sequence[float] = (),
     claims: Sequence[TerritoryClaimedEvent] = (),
     territories_topic: str = "",
 ) -> RawActivity:
@@ -92,7 +93,9 @@ def store_activity(
             db.flush()
             db.add(
                 ActivityRoute(
-                    activity_id=activity.id, points=[list(point) for point in route]
+                    activity_id=activity.id,
+                    points=[list(point) for point in route],
+                    pauses=list(pauses),
                 )
             )
         db.commit()

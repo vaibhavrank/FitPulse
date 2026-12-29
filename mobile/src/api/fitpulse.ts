@@ -8,6 +8,8 @@ export interface SyncItem {
   duration_seconds: number;
   occurred_at: string;
   route?: RoutePoint[];
+  /** When the user paused, in the seconds of the route. */
+  pauses?: number[];
   distance_meters?: number;
   floors_climbed?: number;
 }
@@ -162,6 +164,10 @@ export class FitPulseApi {
 
   /** The user's latest activities, from any phone and any earlier install. */
   activities = () => this.get<ActivityRecord[]>('/activities');
+
+  /** The GPS route of one of the user's own finished workouts. */
+  route = (eventId: string) =>
+    this.get<{ points: RoutePoint[]; pauses: number[] }>(`/activities/${eventId}/route`);
 
   async sync(activities: SyncItem[]): Promise<SyncResult[]> {
     const response = await this.client.request<{ results: SyncResult[] }>(

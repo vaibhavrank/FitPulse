@@ -210,6 +210,10 @@ class ActivityRoute(Base):
     points: Mapped[list[list[float]]] = mapped_column(
         JSON().with_variant(JSONB(), "postgresql"), nullable=False
     )
+    # Seconds since the start at which the user paused.
+    pauses: Mapped[list[float]] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"), nullable=False, default=list
+    )
 
 
 class OutboxEvent(Base):

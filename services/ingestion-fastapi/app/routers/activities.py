@@ -11,13 +11,14 @@ from sqlalchemy import select
 from app.activity_store import ActivityConflictError, store_activity
 from app.dependencies import AppSettings, CurrentUserId, DbSession
 from app.geo import route_distance
-from app.models import RawActivity, SquadMember, as_utc
+from app.models import ActivityRoute, RawActivity, SquadMember, as_utc
 from app.schemas import (
     MAX_AVERAGE_SPEED,
     ActivityAcceptedResponse,
     ActivityCompletedEvent,
     ActivityCompleteRequest,
     ActivityRecord,
+    ActivityRouteResponse,
     ActivitySyncRequest,
     ActivitySyncResponse,
     ActivitySyncResult,
@@ -80,6 +81,26 @@ def list_activities(
         )
         for row in rows
     ]
+
+
+@router.get("/{event_id}/route")
+def read_route(
+    event_id: uuid.UUID, user_id: CurrentUserId, db: DbSession
+) -> ActivityRouteResponse:
+    """Return the GPS route of one of the user's own activities."""
+    route = db.scalar(
+        select(ActivityRoute)
+        .join(RawActivity, RawActivity.id == ActivityRoute.activity_id)
+        .where(RawActivity.event_id == event_id, RawActivity.user_id == user_id)
+    )
+    if route is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="No route was recorded for this workout.",
+        )
+    return ActivityRouteResponse.model_validate(
+        {"points": route.points, "pauses": route.pauses}
+    )
 
 
 @router.post(
@@ -159,7 +180,7 @@ def sync_activities(
         db.scalars(select(SquadMember.squad_id).where(SquadMember.user_id == user_id))
     )
     results: list[ActivitySyncResult | None] = [None] * len(payload.activities)
-    ready: list[tuple[int, ActivityCompletedEvent, list[RoutePoint] | None]] = []
+    ready: list[tuple[int, ActivityCompletedEvent, SyncedActivity]] = []
 
     for index, item in enumerate(payload.activities):
         try:
@@ -173,10 +194,10 @@ def sync_activities(
                 workout.event_id, "not_a_member", "You are not a member of this squad."
             )
             continue
-        ready.append((index, event, workout.route))
+        ready.append((index, event, workout))
 
     # Oldest first, because streaks count days in the order they are scored.
-    for index, event, route in sorted(ready, key=lambda entry: entry[1].occurred_at):
+    for index, event, workout in sorted(ready, key=lambda entry: entry[1].occurred_at):
         try:
             activity = store_activity(
                 db,
@@ -184,8 +205,11 @@ def sync_activities(
                 topic=settings.kafka_topic,
                 trace_id=str(uuid.uuid4()),
                 correlation_id=correlation_id,
-                route=route,
-                claims=_claims(event, route) if route else [],
+                route=workout.route,
+                pauses=workout.pauses,
+                claims=_claims(event, workout.route, workout.pauses)
+                if workout.route
+                else [],
                 territories_topic=settings.kafka_territories_topic,
             )
         except ActivityConflictError:
@@ -205,11 +229,11 @@ def sync_activities(
 
 
 def _claims(
-    event: ActivityCompletedEvent, route: list[RoutePoint]
+    event: ActivityCompletedEvent, route: list[RoutePoint], pauses: list[float]
 ) -> list[TerritoryClaimedEvent]:
     """Announce each map area that the route enclosed, dated when its loop closed."""
     started_at = event.occurred_at - timedelta(seconds=event.duration_seconds)
-    cells = claimed_cells(route, MAX_AVERAGE_SPEED[event.activity_type])
+    cells = claimed_cells(route, MAX_AVERAGE_SPEED[event.activity_type], pauses)
     return [
         TerritoryClaimedEvent(
             # Points may run past the reported duration; claims must not.
@@ -230,11 +254,11 @@ def _measure(workout: SyncedActivity) -> ActivityCompleteRequest:
     distance = workout.distance_meters
     if workout.route is not None:
         distance = route_distance(
-            workout.route, MAX_AVERAGE_SPEED[workout.activity_type]
+            workout.route, MAX_AVERAGE_SPEED[workout.activity_type], workout.pauses
         )
     return ActivityCompleteRequest.model_validate(
         {
-            **workout.model_dump(exclude={"route", "distance_meters"}),
+            **workout.model_dump(exclude={"route", "pauses", "distance_meters"}),
             "distance_meters": distance,
         }
     )
