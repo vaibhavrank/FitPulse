@@ -21,3 +21,4 @@ Central directory for the 8-week roadmap, weekly implementation plans, and actio
 | **Step 6:** Challenges | [implementation_plan.md](./step-6-challenges/implementation_plan.md) | — | Implemented |
 | **Step 7:** Push Notifications | [implementation_plan.md](./step-7-push-notifications/implementation_plan.md) | — | Implemented; needs a Firebase project to send real alerts |
 | **Step 8:** Release | [Install it](../mobile/README.md#install-it) | — | GitHub builds an installable APK; a private signing key is needed before sharing it |
+| **Steps 9–27:** Replay, daily features and themes | [experience_plan.md](./experience_plan.md) | [Checklist](./experience_plan.md#checklist-of-all-items) | Planned; waits for the choice of themes |
