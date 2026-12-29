@@ -4,6 +4,7 @@ import { BackHandler, StyleSheet, Text, View } from 'react-native';
 import { Button, Stat, styles } from '../components/ui';
 import { formatDistance, formatDuration } from '../format';
 import { distancesAlong } from '../geo';
+import type { Climb } from '../height/climbs';
 import { colors } from '../theme';
 import type { ActivityType, RoutePoint } from '../types';
 import { controls } from './MapControls';
@@ -17,6 +18,7 @@ export interface ReplayedWorkout {
   type: ActivityType;
   route: RoutePoint[];
   pauses: number[];
+  climbs: Climb[];
   /** Length of the whole workout, which can go on after the last GPS point. */
   seconds: number;
 }
@@ -62,11 +64,13 @@ export function useReplay({ isOpen: opensAtOnce = false } = {}) {
 interface PanelProps {
   replay: ReturnType<typeof useReplay>;
   workout: ReplayedWorkout;
+  /** Shown instead of the distance. */
+  stat?: { label: string; value: string };
   onClose: () => void;
 }
 
 /** Controls below the map during a replay. */
-export function ReplayPanel({ replay, workout, onClose }: PanelProps) {
+export function ReplayPanel({ replay, workout, stat, onClose }: PanelProps) {
   const { control, progress, setPlaying, nextSpeed, seekTo } = replay;
   const { type, route, pauses, seconds } = workout;
   const distances = useMemo(() => distancesAlong(route, type, pauses), [route, type, pauses]);
@@ -90,7 +94,10 @@ export function ReplayPanel({ replay, workout, onClose }: PanelProps) {
       <Text style={styles.heading}>Replay</Text>
       <View style={styles.row}>
         <Stat label="Time" value={formatDuration(progress.ended ? seconds : progress.seconds)} />
-        <Stat label="Distance" value={formatDistance(distances[reached] ?? 0)} />
+        <Stat
+          label={stat?.label ?? 'Distance'}
+          value={stat?.value ?? formatDistance(distances[reached] ?? 0)}
+        />
       </View>
       <Slider
         part={progress.part}

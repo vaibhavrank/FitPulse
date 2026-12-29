@@ -5,6 +5,7 @@ import { api } from '../api';
 import { Button, ErrorText, styles } from '../components/ui';
 import { workouts } from '../db';
 import type { Workout } from '../db/workouts';
+import { StairReplay } from '../stairs/StairReplay';
 import { type ReplayedWorkout, ReplayPanel, useReplay } from '../map/Replay';
 import { RouteMap } from '../map/RouteMap';
 import { colors } from '../theme';
@@ -15,8 +16,21 @@ interface Props {
   onClose: () => void;
 }
 
-/** Replay of a finished workout. Once it is sent, only the server has its route. */
+/** Replay of a finished workout. Once it is sent, only the server has its route, and only the phone its climbs. */
 export function ReplayScreen({ workout, onClose }: Props) {
+  if (workout.activity_type !== 'STAIRS') {
+    return <RouteReplay workout={workout} onClose={onClose} />;
+  }
+  return (
+    <StairReplay
+      climbs={workouts.climbs(workout.event_id)}
+      seconds={workout.duration_seconds ?? 0}
+      onClose={onClose}
+    />
+  );
+}
+
+function RouteReplay({ workout, onClose }: Props) {
   const [replayed, setReplayed] = useState<ReplayedWorkout | null>(null);
   const { error, run } = useAction();
 
@@ -31,6 +45,7 @@ export function ReplayScreen({ workout, onClose }: Props) {
         type: workout.activity_type,
         route: saved.points,
         pauses: saved.pauses,
+        climbs: workouts.climbs(workout.event_id),
         seconds: workout.duration_seconds ?? 0,
       });
     });
@@ -59,6 +74,7 @@ function Player({ workout, onClose }: { workout: ReplayedWorkout; onClose: () =>
       <RouteMap
         route={workout.route}
         pauses={workout.pauses}
+        climbs={workout.climbs}
         distance={0}
         replay={replay.control}
       />

@@ -47,6 +47,13 @@ export const PATH_SCRIPT = `
     const part = (time - path[i][2]) / (path[i + 1][2] - path[i][2]);
     return along[i] + (along[i + 1] - along[i]) * Math.max(0, part);
   }
+  /** When the route was at a distance; the last moment if it stood still there. */
+  function timeAt(path, along, distance) {
+    const i = lastUpTo(along, distance);
+    if (i === path.length - 1) return path[i][2];
+    const part = Math.max(0, distance - along[i]) / (along[i + 1] - along[i]);
+    return path[i][2] + (path[i + 1][2] - path[i][2]) * part;
+  }
   function pointAt(path, along, distance) {
     const i = lastUpTo(along, distance);
     if (i === path.length - 1) return path[i].slice(0, 2);
@@ -70,14 +77,20 @@ export const PATH_SCRIPT = `
 
   /**
    * How far a replay is at each point, in seconds of the workout. Long stops are cut short,
-   * because nothing moves then.
+   * because nothing moves then. Each climb, as [from, to] in seconds, gets enough time to be seen.
    */
-  function replayClock(path) {
+  function replayClock(path, climbs = []) {
+    const climbOf = (i) => climbs.findIndex(([from, to]) => path[i][2] > from && path[i][2] <= to);
     const steps = path.map((point, i) => (i && !point[3] ? point[2] - path[i - 1][2] : 0));
     const usual = steps.filter((step) => step > 0).sort((a, b) => a - b);
     const longest = Math.max(10, 4 * (usual[Math.floor(usual.length / 2)] || 0));
+    const cut = steps.map((step, i) => (climbOf(i) < 0 ? Math.min(step, longest) : step));
+    const least = cut.reduce((sum, step) => sum + step, 0) * Math.min(0.15, 0.6 / climbs.length);
     let total = 0;
-    return steps.map((step) => (total += Math.min(step, longest)));
+    return cut.map((step, i) => {
+      const climb = climbs[climbOf(i)];
+      return (total += climb ? step * Math.max(1, least / (climb[1] - climb[0])) : step);
+    });
   }
   /** Time in the workout when a part of the replay, from 0 to 1, has been shown. */
   function replayTime(path, clock, part) {

@@ -1,5 +1,5 @@
 import { useKeepAwake } from 'expo-keep-awake';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { Button, ErrorText, Stat, styles } from '../components/ui';
@@ -7,10 +7,12 @@ import { WorkoutButtons } from '../components/WorkoutButtons';
 import { workouts } from '../db';
 import type { Workout } from '../db/workouts';
 import { formatDuration, formatFloors } from '../format';
+import { type Climb, totals } from '../height/climbs';
+import { useClimbs } from '../height/useClimbs';
 import { colors } from '../theme';
 import { ClimbDrawing } from './ClimbDrawing';
-import { CLIMB_PER_FLOOR, MIN_SECONDS_PER_FLOOR } from './floorCounter';
-import { useFloorCounter } from './useFloorCounter';
+import { CLIMB_PER_FLOOR, FloorCounter, MIN_SECONDS_PER_FLOOR } from './floorCounter';
+import { StairReplay } from './StairReplay';
 
 export const STAIR_GOAL = 'stair_goal';
 
@@ -37,7 +39,7 @@ export function StairClimb({
   onFinish,
   onDiscard,
 }: Props) {
-  // Android stops the pressure readings when the screen goes off.
+  // Climbers look at the floors often.
   useKeepAwake();
   const [floors, setFloors] = useState(workout.floors_climbed ?? 0);
   const [goal] = useState(() => workouts.getSetting<number>(STAIR_GOAL) ?? 0);
@@ -46,7 +48,24 @@ export function StairClimb({
     workouts.addFloors(workout.event_id, added);
     setFloors(workouts.current()?.floors_climbed ?? 0);
   };
-  const counts = useFloorCounter(addFloors, paused);
+  const counter = useRef(new FloorCounter());
+  useEffect(() => {
+    // Floors do not count across a pause.
+    if (!paused) counter.current = new FloorCounter();
+  }, [paused]);
+  const { climbs, available: counts } = useClimbs(workout, {
+    enabled: !paused,
+    onReading: (reading) => {
+      const added = counter.current.add(reading);
+      if (added > 0) addFloors(added);
+    },
+  });
+  const [replaying, setReplaying] = useState(false);
+  const { lift } = totals(climbs);
+
+  if (replaying) {
+    return <StairReplay climbs={climbs} seconds={seconds} onClose={() => setReplaying(false)} />;
+  }
 
   return (
     <View style={[styles.screen, styles.grow]}>
@@ -54,7 +73,7 @@ export function StairClimb({
         <Text style={own.bannerTitle}>{paused ? 'Stair climb · Paused' : 'Stair climb'}</Text>
         <Text style={own.bannerText}>{progress(floors, goal)}</Text>
       </View>
-      <ClimbDrawing floors={floors} />
+      <ClimbDrawing climbs={shownClimbs(climbs, floors)} />
       <View style={styles.row}>
         <View style={own.count}>
           <Text style={own.number}>{floors}</Text>
@@ -79,28 +98,34 @@ export function StairClimb({
       <View style={styles.row}>
         <Stat label="Time" value={formatDuration(seconds)} />
         <Stat label="Height gained" value={`${floors * CLIMB_PER_FLOOR} m`} />
+        {lift > 0 && <Stat label="By lift" value={`${Math.round(lift)} m`} />}
       </View>
-      {counts !== null && (
-        <Text style={styles.muted}>
-          {paused
-            ? 'Floors are not counted while the workout is paused.'
-            : counts
-            ? 'Floors are counted as you climb. Keep this screen open, and correct the number if it is wrong.'
+      <Text style={styles.muted}>
+        {paused
+          ? 'Floors are not counted while the workout is paused.'
+          : counts
+            ? 'Floors are counted as you climb, but not in a lift. Correct the number if it is wrong.'
             : 'This phone has no air pressure sensor. Tap +1 at each floor.'}
-        </Text>
-      )}
+      </Text>
       <ErrorText>{error}</ErrorText>
       <WorkoutButtons
         paused={paused}
         busy={busy}
         onPause={onPause}
         onResume={onResume}
+        onReplay={climbs.length > 0 ? () => setReplaying(true) : undefined}
         onFinish={onFinish}
         onDiscard={onDiscard}
       />
     </View>
   );
 }
+
+/** Without a sensor, the drawing goes up a floor with each tap. */
+const shownClimbs = (climbs: Climb[], floors: number): Climb[] =>
+  climbs.length > 0 || floors === 0
+    ? climbs
+    : [{ kind: 'stairs', points: [[0, 0], [1, floors * CLIMB_PER_FLOOR]] }];
 
 function progress(floors: number, goal: number): string {
   if (goal === 0) return 'No goal set';

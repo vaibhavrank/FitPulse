@@ -1,4 +1,6 @@
 import type { ActivityRecord } from '../api/fitpulse';
+import type { Climb } from '../height/climbs';
+import type { ClimbKind, ClimbUpdate } from '../height/climbTracker';
 import type { ActivityType, RoutePoint } from '../types';
 
 /** The part of expo-sqlite that is used here, so that tests can supply real SQLite. */
@@ -75,6 +77,21 @@ export class WorkoutStore {
         resumed_at INTEGER
       );
       CREATE INDEX IF NOT EXISTS pauses_by_workout ON pauses (event_id, id);
+      -- Stairs and lifts. The server does not get them, so they stay after a workout is sent.
+      CREATE TABLE IF NOT EXISTS climbs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        event_id TEXT NOT NULL,
+        kind TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS climbs_by_workout ON climbs (event_id, id);
+      -- Height in metres by air pressure. Only differences within a climb mean something.
+      CREATE TABLE IF NOT EXISTS climb_points (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        climb_id INTEGER NOT NULL,
+        seconds REAL NOT NULL,
+        height REAL NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS points_by_climb ON climb_points (climb_id, id);
       CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     `);
     // Phones that had the app before stair climbs have a table without this column.
@@ -170,6 +187,48 @@ export class WorkoutStore {
     );
   }
 
+  /** Save what the climb tracker found in the workout in progress. */
+  addClimb(eventId: string, { isNew, kind, points }: ClimbUpdate) {
+    const workout = this.current();
+    if (workout?.event_id !== eventId) return;
+    this.db.withTransactionSync(() => {
+      if (isNew) {
+        this.db.runSync('INSERT INTO climbs (event_id, kind) VALUES (?, ?)', [eventId, kind]);
+      }
+      const [climb] = this.db.getAllSync<{ id: number }>(
+        'SELECT id FROM climbs WHERE event_id = ? ORDER BY id DESC LIMIT 1',
+        [eventId],
+      );
+      if (!climb) return;
+      this.db.runSync('UPDATE climbs SET kind = ? WHERE id = ?', [kind, climb.id]);
+      const breaks = this.breaks(eventId);
+      for (const { height, time } of points) {
+        const seconds = Math.max(0, tenths(activeSeconds(workout, breaks, time)));
+        this.db.runSync(
+          'INSERT INTO climb_points (climb_id, seconds, height) VALUES (?, ?, ?)',
+          [climb.id, seconds, Math.round(height * 100) / 100],
+        );
+      }
+    });
+  }
+
+  /** Stairs and lifts in the order of the workout. */
+  climbs(eventId: string): Climb[] {
+    const rows = this.db.getAllSync<{ id: number; kind: ClimbKind; seconds: number; height: number }>(
+      `SELECT climbs.id, kind, seconds, height
+       FROM climbs JOIN climb_points ON climb_id = climbs.id
+       WHERE event_id = ? ORDER BY climbs.id, climb_points.id`,
+      [eventId],
+    );
+    const climbs = new Map<number, Climb & { start: number }>();
+    for (const { id, kind, seconds, height } of rows) {
+      const climb = climbs.get(id) ?? { kind, start: height, points: [] };
+      climbs.set(id, climb);
+      climb.points.push([seconds, height - climb.start]);
+    }
+    return [...climbs.values()].map(({ kind, points }) => ({ kind, points }));
+  }
+
   points(eventId: string, { onlyLast = false } = {}): RoutePoint[] {
     return this.db
       .getAllSync<{ longitude: number; latitude: number; seconds: number }>(
@@ -192,6 +251,11 @@ export class WorkoutStore {
   discard(eventId: string) {
     this.db.withTransactionSync(() => {
       this.deleteRoute(eventId);
+      this.db.runSync(
+        'DELETE FROM climb_points WHERE climb_id IN (SELECT id FROM climbs WHERE event_id = ?)',
+        [eventId],
+      );
+      this.db.runSync('DELETE FROM climbs WHERE event_id = ?', [eventId]);
       this.db.runSync('DELETE FROM workouts WHERE event_id = ?', [eventId]);
     });
   }

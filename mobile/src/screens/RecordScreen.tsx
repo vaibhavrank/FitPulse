@@ -7,6 +7,9 @@ import { workouts } from '../db';
 import type { Workout } from '../db/workouts';
 import { formatDistance, formatDuration } from '../format';
 import { routeDistance } from '../geo';
+import { ClimbStats } from '../height/ClimbStats';
+import { withoutHills } from '../height/climbs';
+import { useClimbs } from '../height/useClimbs';
 import { controls } from '../map/MapControls';
 import { ReplayPanel, useReplay } from '../map/Replay';
 import { RouteMap } from '../map/RouteMap';
@@ -25,6 +28,7 @@ import {
   ACTIVITY_LABELS,
   ACTIVITY_TYPES,
   type ActivityType,
+  recordsClimbs,
   type RoutePoint,
   usesGps,
 } from '../types';
@@ -35,12 +39,14 @@ const GPS_HINT =
   'Your route is recorded with GPS, also when the screen is off or you are offline.';
 const GOALS = ['0', '10', '20', '40', '80'];
 
+const CLIMB_HINT = `${GPS_HINT} Stairs and lifts on the way are shown too, without extra XP.`;
+
 const HINTS: Record<ActivityType, string> = {
-  RUN: GPS_HINT,
-  WALK: GPS_HINT,
+  RUN: CLIMB_HINT,
+  WALK: CLIMB_HINT,
   CYCLING: GPS_HINT,
   HIIT: 'HIIT earns XP by time, so your location is not used.',
-  STAIRS: 'Each floor you climb earns 5 XP. Your location is not used.',
+  STAIRS: 'Each floor you climb earns 5 XP. Lifts are shown but earn nothing. Your location is not used.',
 };
 
 interface Props {
@@ -171,6 +177,10 @@ function ActiveWorkout({ workout, onEnded }: ActiveWorkoutProps) {
   }, [workout]);
 
   const seconds = interrupted ? (route.at(-1)?.[2] ?? 0) : workouts.elapsed(workout, now);
+  // Stair climbs count floors as well, on their own screen.
+  const { climbs } = useClimbs(workout, {
+    enabled: !paused && recordsClimbs(workout.activity_type) && workout.activity_type !== 'STAIRS',
+  });
   const pauses = useMemo(() => workouts.pauses(workout), [workout, paused]);
 
   function confirmDiscard() {
@@ -238,6 +248,7 @@ function ActiveWorkout({ workout, onEnded }: ActiveWorkoutProps) {
         <RouteMap
           route={route}
           pauses={pauses}
+          climbs={climbs}
           distance={distance}
           replay={replay.isOpen ? replay.control : null}
         />
@@ -247,7 +258,7 @@ function ActiveWorkout({ workout, onEnded }: ActiveWorkoutProps) {
       {replay.isOpen ? (
         <ReplayPanel
           replay={replay}
-          workout={{ type: workout.activity_type, route, pauses, seconds }}
+          workout={{ type: workout.activity_type, route, pauses, climbs, seconds }}
           onClose={replay.close}
         />
       ) : (
@@ -260,6 +271,7 @@ function ActiveWorkout({ workout, onEnded }: ActiveWorkoutProps) {
             <Stat label="Time" value={formatDuration(seconds)} />
             {gps && <Stat label="Distance" value={formatDistance(distance)} />}
           </View>
+          <ClimbStats climbs={withoutHills(climbs, route)} />
           {gps && !interrupted && !paused && route.length === 0 && (
             <Text style={styles.muted}>Waiting for a GPS signal. It works best outdoors.</Text>
           )}
