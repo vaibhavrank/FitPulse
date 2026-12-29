@@ -61,8 +61,12 @@ Every endpoint except `/health` and the first four needs an access token (`Autho
 - `POST /api/v1/squads/{squadId}/challenges` — Start a challenge for a squad the user belongs to.
 - `POST /api/v1/activities/complete` — Real-time single activity completion for a squad the user belongs to. The user comes from the token and XP is calculated by the server. Accepts an optional client-generated `event_id` (UUIDv4) as an idempotency key.
 - `POST /api/v1/activities/sync` — Up to 50 workouts finished offline, each with a GPS route or a distance. Returns one result per workout.
+- `GET /api/v1/activities?limit=` — The user's own latest activities, newest first, at most 100. The app restores its history from this after a new install.
+- `GET /api/v1/activities/{eventId}/route` — GPS route of one of the user's own activities, with its pauses, for replaying it.
 - `POST /api/v1/devices/register` — Send the signed-in user's alerts to this phone (FCM device token).
 - `POST /api/v1/devices/unregister` — Stop sending alerts to this phone.
+- `GET /api/v1/buildings/floors?west=&south=&east=&north=` — Numbers of floors that users gave for buildings in part of the map, at most 0.05 degrees wide and high.
+- `POST /api/v1/buildings/floors` — Save a building's number of floors for everyone. The latest answer counts, and the server does not store who gave it.
 - `GET /health` — Service & Kafka producer liveness probe.
 
 ### Spring Boot (`scoring-service` - Port `8080`)

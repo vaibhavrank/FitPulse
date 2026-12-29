@@ -86,3 +86,73 @@ test('a database from before stair climbs keeps its workouts', () => {
   updated.addFloors('a', 1);
   expect(updated.current()).toMatchObject({ event_id: 'a', floors_climbed: 1 });
 });
+
+test('a new install gets back earlier workouts without touching the ones on the phone', () => {
+  const store = new WorkoutStore(openTestDatabase());
+  store.start(workout('waiting'));
+  store.finish('waiting', 60, 0);
+  const record = (event_id: string) => ({
+    event_id,
+    squad_id: 'squad',
+    activity_type: 'STAIRS' as const,
+    distance_meters: 0,
+    duration_seconds: 90,
+    xp_earned: 30,
+    occurred_at: new Date(START - 1000).toISOString(),
+    floors_climbed: 6,
+  });
+  const fromServer = [record('waiting'), record('old')];
+  store.restore('user', fromServer);
+  store.restore('user', fromServer);
+
+  const [waiting, old, ...others] = store.history('user');
+  expect(others).toEqual([]);
+  expect(waiting).toMatchObject({ event_id: 'waiting', status: 'pending', activity_type: 'RUN' });
+  expect(old).toMatchObject({
+    event_id: 'old',
+    status: 'synced',
+    started_at: START - 91_000,
+    duration_seconds: 90,
+    xp_earned: 30,
+    floors_climbed: 6,
+  });
+  expect(store.history('other')).toEqual([]);
+});
+
+test('a pause stops the clock and survives the app being closed', () => {
+  const db = openTestDatabase();
+  const before = new WorkoutStore(db);
+  before.start(workout('a'));
+  const current = before.current()!;
+  before.addPoints([at(0), at(10)]);
+  before.pause('a', START + 12_000);
+  before.pause('a', START + 15_000);
+
+  const store = new WorkoutStore(db);
+  expect(store.isPaused('a')).toBe(true);
+  store.addPoints([at(20)]);
+  expect(store.elapsed(current, START + 60_000)).toBe(12);
+
+  store.resume('a', START + 112_000);
+  expect(store.isPaused('a')).toBe(false);
+  // One point from the moment of resuming, one late from the pause, and one new.
+  store.addPoints([at(112), at(50), at(115)]);
+  expect(store.points('a').map((point) => point[2])).toEqual([0, 10, 15]);
+  expect(store.elapsed(current, START + 120_000)).toBe(20);
+  expect(store.pauses(current)).toEqual([12]);
+
+  store.discard('a');
+  expect(store.pauses(current)).toEqual([]);
+});
+
+test('the way covered during a pause adds no distance', () => {
+  const route: RoutePoint[] = [
+    [77, 28, 0],
+    [77, 28.0001, 4],
+    [77, 28.0003, 10],
+    [77, 28.0004, 14],
+  ];
+  expect(routeDistance(route, 'RUN')).toBeCloseTo(44.5, 1);
+  expect(routeDistance(route, 'RUN', [4])).toBeCloseTo(22.2, 1);
+  expect(routeDistance([], 'RUN', [4])).toBe(0);
+});

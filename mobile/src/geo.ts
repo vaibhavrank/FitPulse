@@ -15,19 +15,38 @@ export function distanceBetween(a: RoutePoint, b: RoutePoint): number {
   return 2 * EARTH_RADIUS_METERS * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
-/** Live distance in metres, skipping GPS jumps as the server does (app/geo.py). */
-export function routeDistance(route: RoutePoint[], type: ActivityType): number {
+/** Whether the user paused between two points that follow each other. */
+export const isPauseBetween = (a: RoutePoint, b: RoutePoint, pauses: number[]) =>
+  pauses.some((pause) => a[2] <= pause && pause < b[2]);
+
+/**
+ * Distance in metres up to each point. Skips GPS jumps and what was covered during a
+ * pause, as the server does (app/geo.py).
+ */
+export function distancesAlong(
+  route: RoutePoint[],
+  type: ActivityType,
+  pauses: number[] = [],
+): number[] {
   let total = 0;
-  let previous = route[0];
-  for (const point of route.slice(1)) {
-    const step = distanceBetween(previous, point);
-    if (step <= MAX_SPEED[type] * (point[2] - previous[2])) {
-      total += step;
-      previous = point;
+  let reached = route[0];
+  return route.map((point, i) => {
+    if (i === 0) return 0;
+    if (pauses.length > 0 && isPauseBetween(route[i - 1], point, pauses)) {
+      reached = point;
+      return total;
     }
-  }
-  return total;
+    const step = distanceBetween(reached, point);
+    if (step <= MAX_SPEED[type] * (point[2] - reached[2])) {
+      total += step;
+      reached = point;
+    }
+    return total;
+  });
 }
+
+export const routeDistance = (route: RoutePoint[], type: ActivityType, pauses: number[] = []) =>
+  distancesAlong(route, type, pauses).at(-1) ?? 0;
 
 /** Keep at most `limit` points, evenly spread, always with the first and last. */
 export function thinRoute(route: RoutePoint[], limit: number): RoutePoint[] {

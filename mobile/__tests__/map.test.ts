@@ -1,5 +1,5 @@
 import type { Territory } from '../src/api/fitpulse';
-import { ownFloors, recordedFloors, withOwnCount } from '../src/map/floorCounts';
+import { areaAround, givenFloors, recordedFloors, withCount } from '../src/map/floorCounts';
 import { FLOOR_HEIGHT, floorName, likelyFloors } from '../src/map/floors';
 import { territoryAt, territoryShapes } from '../src/map/territories';
 
@@ -57,10 +57,18 @@ test('finds the floors on record for the building at a place, and for no other',
 });
 
 test('remembers one count for each building', () => {
-  const first = withOwnCount([], { middle: [77.5, 12.9], floors: 4 });
-  const both = withOwnCount(first, { middle: [77.6, 12.9], floors: 9 });
-  const corrected = withOwnCount(both, { middle: [77.500001, 12.9], floors: 5 });
+  const first = withCount([], { middle: [77.5, 12.9], floors: 4 });
+  const both = withCount(first, { middle: [77.6, 12.9], floors: 9 });
+  const corrected = withCount(both, { middle: [77.500001, 12.9], floors: 5 });
   expect(corrected).toHaveLength(2);
-  expect(ownFloors(corrected, [77.5, 12.9])).toBe(5);
-  expect(ownFloors(corrected, [77.7, 12.9])).toBeNull();
+  expect(givenFloors(corrected, [77.5, 12.9])).toBe(5);
+  expect(givenFloors(corrected, [77.7, 12.9])).toBeNull();
+});
+
+test('asks for the same area for neighbours, with room for buildings at its edge', () => {
+  const area = areaAround([77.5946, 12.9716]);
+  expect(areaAround([77.5911, 12.9788])).toEqual(area);
+  expect(area.west).toBeCloseTo(77.585);
+  expect(area.north).toBeCloseTo(12.985);
+  expect(area.east - area.west).toBeLessThan(0.05);
 });

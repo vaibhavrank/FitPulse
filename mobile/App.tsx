@@ -21,7 +21,7 @@ import { MapScreen } from './src/screens/MapScreen';
 import { RecordScreen } from './src/screens/RecordScreen';
 import { SignInScreen } from './src/screens/SignInScreen';
 import { SquadScreen } from './src/screens/SquadScreen';
-import { syncNow } from './src/services';
+import { restoreHistory, syncNow } from './src/services';
 import { restoreSession } from './src/session';
 import { store, useAppSelector } from './src/store';
 import { colors } from './src/theme';
@@ -98,17 +98,24 @@ function Home({ user }: { user: User }) {
   );
 }
 
-/** Send waiting workouts at start, on reconnecting, on reopening, and every minute. */
+/**
+ * Send waiting workouts at start, on reconnecting, on reopening, and every minute.
+ * At the same times, try to load earlier workouts until that has worked once.
+ */
 function useAutomaticSync() {
   useEffect(() => {
-    void syncNow();
+    const update = () => {
+      void syncNow();
+      void restoreHistory();
+    };
+    update();
     const network = Network.addNetworkStateListener(({ isConnected }) => {
-      if (isConnected) void syncNow();
+      if (isConnected) update();
     });
     const appState = AppState.addEventListener('change', (state) => {
-      if (state === 'active') void syncNow();
+      if (state === 'active') update();
     });
-    const timer = setInterval(() => void syncNow(), RETRY_INTERVAL_MS);
+    const timer = setInterval(update, RETRY_INTERVAL_MS);
     return () => {
       network.remove();
       appState.remove();

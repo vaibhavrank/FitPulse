@@ -266,3 +266,25 @@ def test_one_invalid_event_does_not_keep_others_out_of_the_postgres_queue(
             text("SELECT payload FROM queue.events WHERE topic = 'test.topic'")
         ).all()
     assert payloads == ['{"n":1}']
+
+
+def test_floor_counts_are_shared_and_corrected(
+    settings: Settings,
+    session_factory: sessionmaker[Session],
+    fake_kafka_producer: InMemoryKafkaProducer,
+) -> None:
+    producer = KafkaProducerWrapper(settings=settings, producer=fake_kafka_producer)
+    app = create_app(
+        settings=settings, producer=producer, session_factory=session_factory
+    )
+    building = {"longitude": 77.5946, "latitude": 12.9716}
+    box = {"west": 77.58, "south": 12.96, "east": 77.60, "north": 12.98}
+    with TestClient(app) as client:
+        client.headers.update(sign_up(client))
+        for floors in (4, 6):
+            saved = client.post(
+                "/api/v1/buildings/floors", json=building | {"floors": floors}
+            )
+            assert saved.status_code == 204, saved.text
+        found = client.get("/api/v1/buildings/floors", params=box)
+    assert found.json() == [building | {"floors": 6}]

@@ -81,9 +81,14 @@ export class SyncQueue {
       return { ...item, distance_meters: 0, floors_climbed: workout.floors_climbed ?? 0 };
     }
     const route = usesGps(workout.activity_type) ? this.store.points(workout.event_id) : [];
-    return route.length >= 2
-      ? { ...item, route: thinRoute(route, MAX_ROUTE_POINTS) }
-      : { ...item, distance_meters: 0 };
+    if (route.length < 2) return { ...item, distance_meters: 0 };
+    const pauses = this.store.pauses(workout);
+    return {
+      ...item,
+      route: thinRoute(route, MAX_ROUTE_POINTS),
+      // A server from before pauses refuses this field, so send it only when needed.
+      ...(pauses.length > 0 && { pauses }),
+    };
   }
 
   private async send(batch: SyncItem[]): Promise<void> {

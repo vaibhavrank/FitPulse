@@ -8,6 +8,8 @@ export interface SyncItem {
   duration_seconds: number;
   occurred_at: string;
   route?: RoutePoint[];
+  /** When the user paused, in the seconds of the route. */
+  pauses?: number[];
   distance_meters?: number;
   floors_climbed?: number;
 }
@@ -18,6 +20,18 @@ export interface SyncResult {
   distance_meters: number | null;
   xp_earned: number | null;
   detail: string | null;
+}
+
+/** Activity stored on the server. */
+export interface ActivityRecord {
+  event_id: string;
+  squad_id: string;
+  activity_type: ActivityType;
+  distance_meters: number;
+  duration_seconds: number;
+  xp_earned: number;
+  occurred_at: string;
+  floors_climbed: number | null;
 }
 
 export interface Leaderboard {
@@ -55,6 +69,12 @@ export interface Territory {
   squad_id: string;
   /** Closed ring of longitude and latitude. */
   boundary: [longitude: number, latitude: number][];
+}
+
+export interface BuildingFloors {
+  longitude: number;
+  latitude: number;
+  floors: number;
 }
 
 /** Every FitPulse endpoint that the app uses. */
@@ -133,6 +153,21 @@ export class FitPulseApi {
       `${this.scoringUrl}/api/v1/territories?west=${west}&south=${south}&east=${east}&north=${north}`,
     );
   }
+
+  /** Numbers of floors that other users gave for buildings. */
+  buildingFloors({ west, south, east, north }: MapBox): Promise<BuildingFloors[]> {
+    return this.get(`/buildings/floors?west=${west}&south=${south}&east=${east}&north=${north}`);
+  }
+
+  shareBuildingFloors = (building: BuildingFloors) =>
+    this.post<void>('/buildings/floors', building);
+
+  /** The user's latest activities, from any phone and any earlier install. */
+  activities = () => this.get<ActivityRecord[]>('/activities');
+
+  /** The GPS route of one of the user's own finished workouts. */
+  route = (eventId: string) =>
+    this.get<{ points: RoutePoint[]; pauses: number[] }>(`/activities/${eventId}/route`);
 
   async sync(activities: SyncItem[]): Promise<SyncResult[]> {
     const response = await this.client.request<{ results: SyncResult[] }>(

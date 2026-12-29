@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { FlatList, Text, View } from 'react-native';
 
 import { Button, Card, ErrorText, styles } from '../components/ui';
@@ -8,19 +8,27 @@ import { formatDate, formatDistance, formatDuration, formatFloors } from '../for
 import { syncNow, workoutSaved } from '../services';
 import { useAppSelector } from '../store';
 import { ACTIVITY_LABELS, type User, usesGps } from '../types';
+import { ReplayScreen } from './ReplayScreen';
 
 export function HistoryScreen({ user }: { user: User }) {
-  const { isSyncing, lastOutcome, revision } = useAppSelector((state) => state.sync);
+  const { isSyncing, lastOutcome, revision, restoredFor, restoreFailed } = useAppSelector((state) => state.sync);
   const history = useMemo(() => workouts.history(user.id), [user.id, revision]);
+  const isRestored = restoredFor === user.id;
+  const [replayed, setReplayed] = useState<Workout | null>(null);
   const waiting = history.filter((workout) => workout.status === 'pending').length;
 
+  if (replayed) return <ReplayScreen workout={replayed} onClose={() => setReplayed(null)} />;
   return (
     <FlatList
       contentContainerStyle={styles.screen}
       data={history}
       keyExtractor={(workout) => workout.event_id}
-      renderItem={({ item }) => <WorkoutCard workout={item} />}
-      ListEmptyComponent={<Text style={styles.muted}>Your finished workouts appear here.</Text>}
+      renderItem={({ item }) => <WorkoutCard workout={item} onReplay={() => setReplayed(item)} />}
+      ListEmptyComponent={
+        isRestored ? (
+          <Text style={styles.muted}>Your finished workouts appear here.</Text>
+        ) : undefined
+      }
       ListHeaderComponent={
         <View style={{ gap: 16 }}>
           <Text style={styles.title}>History</Text>
@@ -40,13 +48,20 @@ export function HistoryScreen({ user }: { user: User }) {
               />
             </Card>
           )}
+          {!isRestored && (
+            <Text style={styles.muted}>
+              {restoreFailed
+                ? 'Your earlier workouts could not be loaded. FitPulse will try again.'
+                : 'Loading your earlier workouts...'}
+            </Text>
+          )}
         </View>
       }
     />
   );
 }
 
-function WorkoutCard({ workout }: { workout: Workout }) {
+function WorkoutCard({ workout, onReplay }: { workout: Workout; onReplay: () => void }) {
   const details = [formatDuration(workout.duration_seconds ?? 0)];
   if (usesGps(workout.activity_type)) {
     details.unshift(formatDistance(workout.distance_meters ?? 0));
@@ -63,6 +78,9 @@ function WorkoutCard({ workout }: { workout: Workout }) {
       <Text style={styles.muted}>
         {formatDate(workout.started_at)} · {details.join(' · ')}
       </Text>
+      {usesGps(workout.activity_type) && (workout.distance_meters ?? 0) > 0 && (
+        <Button kind="secondary" title="Replay" onPress={onReplay} />
+      )}
       {workout.status === 'rejected' && (
         <>
           <ErrorText>{workout.detail ?? 'The server did not accept this workout.'}</ErrorText>

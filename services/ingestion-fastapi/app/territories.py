@@ -11,7 +11,13 @@ from math import ceil, cos, hypot, radians
 
 import h3
 
-from app.geo import EARTH_RADIUS_METERS, reachable_points
+from app.geo import (
+    EARTH_RADIUS_METERS,
+    distance_between,
+    reachable_points,
+    route_distance,
+    split_at_pauses,
+)
 from app.schemas import RoutePoint
 
 H3_RESOLUTION = 9
@@ -30,11 +36,34 @@ _STEP_METERS = 15.0
 _Position = tuple[float, float, float]
 
 
-def claimed_cells(route: Sequence[RoutePoint], max_speed: float) -> dict[str, float]:
+def claimed_cells(
+    route: Sequence[RoutePoint], max_speed: float, pauses: Sequence[float] = ()
+) -> dict[str, float]:
     """Return the H3 cells enclosed by the route's loops.
 
     Each cell maps to the time its last loop was closed, in seconds since the start.
+    A loop can include a pause only if the user resumed where they had paused.
     """
+    if route_distance(route, max_speed, pauses) > MAX_ROUTE_LENGTH_METERS:
+        return {}
+    parts: list[list[RoutePoint]] = []
+    for part in split_at_pauses(route, pauses):
+        gap = distance_between(parts[-1][-1], part[0]) if parts else None
+        if gap is not None and gap <= CLOSING_DISTANCE_METERS:
+            parts[-1].extend(part)
+        else:
+            parts.append(part)
+
+    claims: dict[str, float] = {}
+    for part in parts:
+        _claim_loops(part, max_speed, claims)
+    return claims
+
+
+def _claim_loops(
+    route: Sequence[RoutePoint], max_speed: float, claims: dict[str, float]
+) -> None:
+    """Add the cells enclosed by the loops of a route without breaks."""
     origin_lon, origin_lat, _ = route[0]
     meters_per_degree = radians(1) * EARTH_RADIUS_METERS
     # At the poles all longitudes meet, so avoid dividing by zero there.
@@ -50,11 +79,6 @@ def claimed_cells(route: Sequence[RoutePoint], max_speed: float) -> dict[str, fl
         return north / meters_per_degree + origin_lat, lon
 
     positions = [to_meters(point) for point in reachable_points(route, max_speed)]
-    length = sum(hypot(b[0] - a[0], b[1] - a[1]) for a, b in pairwise(positions))
-    if length > MAX_ROUTE_LENGTH_METERS:
-        return {}
-
-    claims: dict[str, float] = {}
     for loop in _closed_loops(positions):
         # The shoelace formula gives the area and the centre.
         area = east = north = 0.0
@@ -73,7 +97,6 @@ def claimed_cells(route: Sequence[RoutePoint], max_speed: float) -> dict[str, fl
         }
         if len(claims.keys() | cells) <= MAX_TERRITORIES:
             claims.update(dict.fromkeys(cells, loop[-1][2]))
-    return claims
 
 
 def cell_boundary(cell: str) -> list[tuple[float, float]]:

@@ -131,6 +131,21 @@ class DeviceToken(Base):
     )
 
 
+class BuildingFloors(Base):
+    """Number of floors that a user gave for a building; it does not say who."""
+
+    __tablename__ = "building_floors"
+    __table_args__ = (
+        CheckConstraint("floors BETWEEN 1 AND 200", name="ck_building_floors"),
+        {"schema": "ingestion"},
+    )
+
+    # Middle of the outline, in steps of 0.00001 degrees.
+    latitude: Mapped[int] = mapped_column(Integer, primary_key=True)
+    longitude: Mapped[int] = mapped_column(Integer, primary_key=True)
+    floors: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
 class RawActivity(Base):
     """Persisted raw activity submission owned by the ingestion service."""
 
@@ -194,6 +209,10 @@ class ActivityRoute(Base):
     )
     points: Mapped[list[list[float]]] = mapped_column(
         JSON().with_variant(JSONB(), "postgresql"), nullable=False
+    )
+    # Seconds since the start at which the user paused.
+    pauses: Mapped[list[float]] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"), nullable=False, default=list
     )
 
 

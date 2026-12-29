@@ -1,16 +1,21 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert, ScrollView, Text, View } from 'react-native';
 
 import { Button, Choices, ErrorText, Stat, styles } from '../components/ui';
+import { WorkoutButtons } from '../components/WorkoutButtons';
 import { workouts } from '../db';
 import type { Workout } from '../db/workouts';
 import { formatDistance, formatDuration } from '../format';
 import { routeDistance } from '../geo';
+import { controls } from '../map/MapControls';
+import { ReplayPanel, useReplay } from '../map/Replay';
 import { RouteMap } from '../map/RouteMap';
 import {
   discardWorkout,
+  endPause,
   finishWorkout,
   isTracking,
+  pauseWorkout,
   resumeWorkout,
   startWorkout,
 } from '../recording/recorder';
@@ -140,27 +145,33 @@ function ActiveWorkout({ workout, onEnded }: ActiveWorkoutProps) {
   const gps = usesGps(workout.activity_type);
   const [now, setNow] = useState(Date.now);
   const [route, setRoute] = useState<RoutePoint[]>(() => workouts.points(workout.event_id));
-  const [interrupted, setInterrupted] = useState(false);
+  const [paused, setPaused] = useState(() => workouts.isPaused(workout.event_id));
+  const replay = useReplay();
+  const [lost, setLost] = useState(false);
+  // GPS is also off during a pause, but then on purpose.
+  const interrupted = lost && !paused;
   const { busy, error, run } = useAction();
 
   useEffect(() => {
-    const check = () => isTracking(workout).then((tracking) => setInterrupted(!tracking));
+    const check = () => isTracking(workout).then((tracking) => setLost(!tracking));
     void check();
-    const clock = setInterval(() => setNow(Date.now()), 1000);
-    const updates = setInterval(() => {
+    const clock = setInterval(() => {
+      setNow(Date.now());
+      // Asking every second shows a new point soon after the phone saves it.
       const last = workouts.points(workout.event_id, { onlyLast: true })[0]?.[2];
       setRoute((shown) =>
         shown.at(-1)?.[2] === last ? shown : workouts.points(workout.event_id),
       );
-      void check();
-    }, 3000);
+    }, 1000);
+    const checks = setInterval(() => void check(), 3000);
     return () => {
       clearInterval(clock);
-      clearInterval(updates);
+      clearInterval(checks);
     };
   }, [workout]);
 
-  const seconds = interrupted ? (route.at(-1)?.[2] ?? 0) : (now - workout.started_at) / 1000;
+  const seconds = interrupted ? (route.at(-1)?.[2] ?? 0) : workouts.elapsed(workout, now);
+  const pauses = useMemo(() => workouts.pauses(workout), [workout, paused]);
 
   function confirmDiscard() {
     Alert.alert('Discard this workout?', 'It cannot be recovered.', [
@@ -184,61 +195,105 @@ function ActiveWorkout({ workout, onEnded }: ActiveWorkoutProps) {
       onEnded(true);
     });
 
+  const pause = () =>
+    run(async () => {
+      try {
+        await pauseWorkout(workout);
+      } finally {
+        // The clock has stopped even if GPS could not be.
+        setPaused(true);
+        setNow(Date.now());
+        setRoute(workouts.points(workout.event_id));
+      }
+    });
+
+  const resume = () =>
+    run(async () => {
+      await endPause(workout);
+      setLost(false);
+      setNow(Date.now());
+      setPaused(false);
+    });
+
   if (workout.activity_type === 'STAIRS') {
     return (
       <StairClimb
         workout={workout}
         seconds={seconds}
+        paused={paused}
         busy={busy}
         error={error}
+        onPause={pause}
+        onResume={resume}
         onFinish={finish}
         onDiscard={confirmDiscard}
       />
     );
   }
+  const distance = routeDistance(route, workout.activity_type, pauses);
   return (
-    <View style={[styles.screen, styles.grow]}>
-      <Text style={styles.title}>{ACTIVITY_LABELS[workout.activity_type]}</Text>
-      <View style={styles.row}>
-        <Stat label="Time" value={formatDuration(seconds)} />
-        {gps && (
-          <Stat
-            label="Distance"
-            value={formatDistance(
-              route.length > 1 ? routeDistance(route, workout.activity_type) : 0,
-            )}
+    <View style={styles.grow}>
+      {gps ? (
+        // The replay uses the map that is already there, so it starts at once.
+        <RouteMap
+          route={route}
+          pauses={pauses}
+          distance={distance}
+          replay={replay.isOpen ? replay.control : null}
+        />
+      ) : (
+        <View style={styles.grow} />
+      )}
+      {replay.isOpen ? (
+        <ReplayPanel
+          replay={replay}
+          workout={{ type: workout.activity_type, route, pauses, seconds }}
+          onClose={replay.close}
+        />
+      ) : (
+        <View style={controls.sheet}>
+          <Text style={styles.heading}>
+            {ACTIVITY_LABELS[workout.activity_type]}
+            {paused && ' · Paused'}
+          </Text>
+          <View style={styles.row}>
+            <Stat label="Time" value={formatDuration(seconds)} />
+            {gps && <Stat label="Distance" value={formatDistance(distance)} />}
+          </View>
+          {gps && !interrupted && !paused && route.length === 0 && (
+            <Text style={styles.muted}>Waiting for a GPS signal. It works best outdoors.</Text>
+          )}
+          {interrupted && (
+            <>
+              <Text style={styles.text}>
+                Recording stopped because the app was closed. Your route up to then is saved.
+              </Text>
+              <Button
+                kind="secondary"
+                title="Continue recording"
+                disabled={busy}
+                onPress={() =>
+                  run(async () => {
+                    await resumeWorkout();
+                    setLost(false);
+                  })
+                }
+              />
+            </>
+          )}
+          <ErrorText>{error}</ErrorText>
+          <WorkoutButtons
+            paused={paused}
+            busy={busy}
+            // After an interruption the workout has to be continued first.
+            onPause={interrupted ? undefined : pause}
+            onResume={resume}
+            onReplay={distance > 0 ? replay.open : undefined}
+            onFinish={finish}
+            onDiscard={confirmDiscard}
           />
-        )}
-      </View>
-      {gps && (
-        <View style={styles.grow}>
-          <RouteMap route={route} />
         </View>
       )}
-      {gps && !interrupted && route.length === 0 && (
-        <Text style={styles.muted}>Waiting for a GPS signal. It works best outdoors.</Text>
-      )}
-      {interrupted && (
-        <>
-          <Text style={styles.text}>
-            Recording stopped because the app was closed. Your route up to then is saved.
-          </Text>
-          <Button
-            kind="secondary"
-            title="Continue recording"
-            disabled={busy}
-            onPress={() =>
-              run(async () => {
-                await resumeWorkout();
-                setInterrupted(false);
-              })
-            }
-          />
-        </>
-      )}
-      <ErrorText>{error}</ErrorText>
-      <Button title="Finish" busy={busy} onPress={finish} />
-      <Button kind="danger" title="Discard" disabled={busy} onPress={confirmDiscard} />
     </View>
   );
 }

@@ -7,9 +7,12 @@ const READINGS_INTERVAL_MS = 250;
 
 /**
  * Calls `onFloors` with new floors as the phone goes up. Returns whether the phone has
- * the sensor for it, or null while that is unknown.
+ * the sensor for it, or null while that is unknown. Floors during a pause do not count.
  */
-export function useFloorCounter(onFloors: (floors: number) => void): boolean | null {
+export function useFloorCounter(
+  onFloors: (floors: number) => void,
+  paused: boolean,
+): boolean | null {
   const [available, setAvailable] = useState<boolean | null>(null);
   const callback = useRef(onFloors);
   callback.current = onFloors;
@@ -22,7 +25,7 @@ export function useFloorCounter(onFloors: (floors: number) => void): boolean | n
       .then((hasSensor) => {
         if (stopped) return;
         setAvailable(hasSensor);
-        if (!hasSensor) return;
+        if (!hasSensor || paused) return;
         const counter = new FloorCounter();
         Barometer.setUpdateInterval(READINGS_INTERVAL_MS);
         subscription = Barometer.addListener(({ pressure }) => {
@@ -34,7 +37,7 @@ export function useFloorCounter(onFloors: (floors: number) => void): boolean | n
       stopped = true;
       subscription?.remove();
     };
-  }, []);
+  }, [paused]);
 
   return available;
 }

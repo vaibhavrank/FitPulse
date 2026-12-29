@@ -140,3 +140,24 @@ test('a stair climb is sent with its floors', async () => {
   expect(climb).toMatchObject({ distance_meters: 0, floors_climbed: 6 });
   expect(climb).not.toHaveProperty('route');
 });
+
+test('pauses are sent with the route, and only when there were any', async () => {
+  const { store, sync, queue, add } = setUp();
+  add('without');
+  store.start({
+    event_id: 'with', user_id: 'user', squad_id: 'squad', activity_type: 'RUN', started_at: START,
+  });
+  const point = (seconds: number) => ({
+    longitude: 77, latitude: 28, timestamp: START + seconds * 1000,
+  });
+  store.addPoints([point(0)]);
+  store.pause('with', START + 1000);
+  store.resume('with', START + 101_000);
+  store.addPoints([point(105)]);
+  store.finish('with', 5, 0);
+  await queue.flush();
+
+  const [without, withPause] = sync.mock.calls[0][0];
+  expect(without).not.toHaveProperty('pauses');
+  expect(withPause).toMatchObject({ route: [[77, 28, 0], [77, 28, 5]], pauses: [1] });
+});
