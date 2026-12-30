@@ -1,4 +1,6 @@
 import type { ActivityRecord } from '../api/fitpulse';
+import type { Moment } from '../detect/activity';
+import type { Part, PartKind } from '../detect/parts';
 import type { Climb } from '../height/climbs';
 import type { ClimbKind, ClimbUpdate } from '../height/climbTracker';
 import type { ActivityType, RoutePoint } from '../types';
@@ -32,6 +34,10 @@ export interface Workout {
   floors_climbed: number | null;
 }
 
+export interface MeasuredPart extends Part {
+  metres: number;
+}
+
 interface Break {
   paused_at: number;
   resumed_at: number | null;
@@ -39,6 +45,8 @@ interface Break {
 
 /** The server accepts workouts of up to 24 hours. */
 const MAX_DURATION_SECONDS = 24 * 60 * 60;
+/** Movement takes about 150 KB an hour, so only the latest workouts keep it. */
+const WORKOUTS_WITH_MOTION = 20;
 
 /** Workouts and settings on the phone. Everything is on disk before it is used. */
 export class WorkoutStore {
@@ -92,6 +100,26 @@ export class WorkoutStore {
         height REAL NOT NULL
       );
       CREATE INDEX IF NOT EXISTS points_by_climb ON climb_points (climb_id, id);
+      -- What the phone noticed each second, from which the activity is worked out.
+      CREATE TABLE IF NOT EXISTS motion (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        event_id TEXT NOT NULL,
+        seconds REAL NOT NULL,
+        cadence REAL,
+        shake REAL NOT NULL,
+        speed REAL
+      );
+      CREATE INDEX IF NOT EXISTS motion_by_workout ON motion (event_id, id);
+      -- The activities within a finished workout. Like climbs, the server does not get them.
+      CREATE TABLE IF NOT EXISTS parts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        event_id TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        from_seconds REAL NOT NULL,
+        to_seconds REAL NOT NULL,
+        metres REAL NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS parts_by_workout ON parts (event_id, id);
       CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
     `);
     // Phones that had the app before stair climbs have a table without this column.
@@ -229,6 +257,64 @@ export class WorkoutStore {
     return [...climbs.values()].map(({ kind, points }) => ({ kind, points }));
   }
 
+  /** Save what the phone noticed at a time, and return it with its place in the workout. */
+  addMoment(eventId: string, moment: Omit<Moment, 'seconds'>, time: number): Moment | null {
+    const workout = this.current();
+    if (workout?.event_id !== eventId) return null;
+    const seconds = tenths(activeSeconds(workout, this.breaks(eventId), time));
+    if (seconds < 0) return null;
+    const { cadence, shake, speed } = moment;
+    const rounded = {
+      seconds,
+      cadence: cadence === null ? null : Math.round(cadence),
+      shake: Math.round(shake * 100) / 100,
+      speed: speed === null ? null : Math.round(speed * 100) / 100,
+    };
+    this.db.runSync(
+      'INSERT INTO motion (event_id, seconds, cadence, shake, speed) VALUES (?, ?, ?, ?, ?)',
+      [eventId, rounded.seconds, rounded.cadence, rounded.shake, rounded.speed],
+    );
+    return rounded;
+  }
+
+  moments(eventId: string): Moment[] {
+    return this.db.getAllSync<Moment>(
+      'SELECT seconds, cadence, shake, speed FROM motion WHERE event_id = ? ORDER BY id',
+      [eventId],
+    );
+  }
+
+  hasMotion(eventId: string): boolean {
+    return this.db.getAllSync('SELECT 1 FROM motion WHERE event_id = ? LIMIT 1', [eventId]).length > 0;
+  }
+
+  /** Replace the activities within a workout. */
+  saveParts(eventId: string, parts: MeasuredPart[]) {
+    this.db.withTransactionSync(() => {
+      this.db.runSync('DELETE FROM parts WHERE event_id = ?', [eventId]);
+      for (const { kind, from, to, metres } of parts) {
+        this.db.runSync(
+          `INSERT INTO parts (event_id, kind, from_seconds, to_seconds, metres)
+           VALUES (?, ?, ?, ?, ?)`,
+          [eventId, kind, from, to, metres],
+        );
+      }
+      this.db.runSync(
+        `DELETE FROM motion WHERE event_id NOT IN
+           (SELECT event_id FROM workouts ORDER BY started_at DESC LIMIT ?)`,
+        [WORKOUTS_WITH_MOTION],
+      );
+    });
+  }
+
+  parts(eventId: string): MeasuredPart[] {
+    return this.db.getAllSync<{ kind: PartKind; from: number; to: number; metres: number }>(
+      `SELECT kind, from_seconds AS "from", to_seconds AS "to", metres
+       FROM parts WHERE event_id = ? ORDER BY id`,
+      [eventId],
+    );
+  }
+
   points(eventId: string, { onlyLast = false } = {}): RoutePoint[] {
     return this.db
       .getAllSync<{ longitude: number; latitude: number; seconds: number }>(
@@ -256,6 +342,8 @@ export class WorkoutStore {
         [eventId],
       );
       this.db.runSync('DELETE FROM climbs WHERE event_id = ?', [eventId]);
+      this.db.runSync('DELETE FROM motion WHERE event_id = ?', [eventId]);
+      this.db.runSync('DELETE FROM parts WHERE event_id = ?', [eventId]);
       this.db.runSync('DELETE FROM workouts WHERE event_id = ?', [eventId]);
     });
   }

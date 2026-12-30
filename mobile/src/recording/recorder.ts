@@ -4,9 +4,11 @@ import { PermissionsAndroid } from 'react-native';
 
 import { workouts } from '../db';
 import type { Workout } from '../db/workouts';
+import { partDistance } from '../detect/parts';
 import { routeDistance } from '../geo';
 import { type ActivityType, usesGps } from '../types';
 import { LOCATION_TASK } from './locationTask';
+import { sensing } from './sensing';
 
 /** Start recording. Throws a message for the user if GPS cannot be used. */
 export async function startWorkout(type: ActivityType, squadId: string, userId: string) {
@@ -19,13 +21,13 @@ export async function startWorkout(type: ActivityType, squadId: string, userId: 
     activity_type: type,
     started_at: Date.now(),
   });
-  if (!usesGps(type)) return;
   try {
-    await startTracking();
+    if (usesGps(type)) await startTracking();
   } catch (error) {
     workouts.discard(eventId);
     throw error;
   }
+  sensing.update();
 }
 
 /** True while GPS runs, or when the workout does not need it. */
@@ -42,6 +44,7 @@ export async function resumeWorkout() {
 /** Stop the clock and GPS. */
 export async function pauseWorkout(workout: Workout) {
   workouts.pause(workout.event_id, Date.now());
+  sensing.update();
   await stopTracking();
 }
 
@@ -49,6 +52,7 @@ export async function endPause(workout: Workout) {
   // If GPS cannot start, the workout stays paused.
   if (usesGps(workout.activity_type)) await resumeWorkout();
   workouts.resume(workout.event_id, Date.now());
+  sensing.update();
 }
 
 export async function finishWorkout(workout: Workout) {
@@ -60,12 +64,20 @@ export async function finishWorkout(workout: Workout) {
     ? (route.at(-1)?.[2] ?? 1)
     : workouts.elapsed(workout, Date.now());
   const distance = routeDistance(route, workout.activity_type, workouts.pauses(workout));
+  const parts = sensing.parts(workout.event_id);
+  const pauses = workouts.pauses(workout);
   workouts.finish(workout.event_id, seconds, distance);
+  workouts.saveParts(
+    workout.event_id,
+    parts.map((part) => ({ ...part, metres: partDistance(part, route, pauses) })),
+  );
+  sensing.update();
 }
 
 export async function discardWorkout(workout: Workout) {
   await stopTracking();
   workouts.discard(workout.event_id);
+  sensing.update();
 }
 
 async function requireGps() {

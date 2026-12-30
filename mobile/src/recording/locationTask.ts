@@ -2,6 +2,7 @@ import type { LocationObject } from 'expo-location';
 import * as TaskManager from 'expo-task-manager';
 
 import { workouts } from '../db';
+import { sensing } from './sensing';
 
 export const LOCATION_TASK = 'record-workout';
 
@@ -13,13 +14,14 @@ TaskManager.defineTask<{ locations: LocationObject[] }>(LOCATION_TASK, async ({ 
     console.warn('Location updates failed:', error.message);
     return;
   }
-  workouts.addPoints(
-    data.locations
-      .filter(({ coords }) => (coords.accuracy ?? Infinity) <= MAX_ACCURACY_METERS)
-      .map(({ coords, timestamp }) => ({
-        longitude: coords.longitude,
-        latitude: coords.latitude,
-        timestamp,
-      })),
-  );
+  const positions = data.locations
+    .filter(({ coords }) => (coords.accuracy ?? Infinity) <= MAX_ACCURACY_METERS)
+    .map(({ coords, timestamp }) => ({
+      longitude: coords.longitude,
+      latitude: coords.latitude,
+      speed: coords.speed,
+      timestamp,
+    }));
+  workouts.addPoints(positions);
+  sensing.addPositions(positions);
 });

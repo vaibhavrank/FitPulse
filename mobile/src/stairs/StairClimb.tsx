@@ -1,5 +1,5 @@
 import { useKeepAwake } from 'expo-keep-awake';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
 import { Button, ErrorText, Stat, styles } from '../components/ui';
@@ -9,9 +9,10 @@ import type { Workout } from '../db/workouts';
 import { formatDuration, formatFloors } from '../format';
 import { type Climb, totals } from '../height/climbs';
 import { useClimbs } from '../height/useClimbs';
+import { sensing } from '../recording/sensing';
 import { colors } from '../theme';
 import { ClimbDrawing } from './ClimbDrawing';
-import { CLIMB_PER_FLOOR, FloorCounter, MIN_SECONDS_PER_FLOOR } from './floorCounter';
+import { CLIMB_PER_FLOOR, MIN_SECONDS_PER_FLOOR } from './floorCounter';
 import { StairReplay } from './StairReplay';
 
 export const STAIR_GOAL = 'stair_goal';
@@ -41,25 +42,18 @@ export function StairClimb({
 }: Props) {
   // Climbers look at the floors often.
   useKeepAwake();
-  const [floors, setFloors] = useState(workout.floors_climbed ?? 0);
+  const [floors, setFloors] = useState(() => workouts.current()?.floors_climbed ?? 0);
   const [goal] = useState(() => workouts.getSetting<number>(STAIR_GOAL) ?? 0);
   const addFloors = (added: number) => {
     // On disk first, so that closing the app loses nothing.
     workouts.addFloors(workout.event_id, added);
     setFloors(workouts.current()?.floors_climbed ?? 0);
   };
-  const counter = useRef(new FloorCounter());
-  useEffect(() => {
-    // Floors do not count across a pause.
-    if (!paused) counter.current = new FloorCounter();
-  }, [paused]);
-  const { climbs, available: counts } = useClimbs(workout, {
-    enabled: !paused,
-    onReading: (reading) => {
-      const added = counter.current.add(reading);
-      if (added > 0) addFloors(added);
-    },
-  });
+  useEffect(
+    () => sensing.onChange(() => setFloors(workouts.current()?.floors_climbed ?? 0)),
+    [],
+  );
+  const { climbs, available: counts } = useClimbs(workout);
   const [replaying, setReplaying] = useState(false);
   const { lift } = totals(climbs);
 
