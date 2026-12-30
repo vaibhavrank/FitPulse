@@ -52,7 +52,7 @@ export function StairReplay({ climbs, seconds, onClose }: Props) {
       </View>
       <ReplayPanel
         replay={replay}
-        workout={{ type: 'STAIRS', route: [], pauses: [], climbs, seconds }}
+        workout={{ type: 'STAIRS', route: [], pauses: [], climbs, parts: [], seconds }}
         stat={{ label: 'Floor', value: floorLabel(levelAt(known, now)) }}
         onClose={onClose}
       />

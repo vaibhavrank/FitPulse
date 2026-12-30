@@ -4,10 +4,13 @@ import { FlatList, Text, View } from 'react-native';
 import { Button, Card, ErrorText, styles } from '../components/ui';
 import { workouts } from '../db';
 import type { Workout } from '../db/workouts';
+import { PartList } from '../detect/PartList';
+import { shareMovement } from '../detect/shareMovement';
 import { formatDate, formatDistance, formatDuration, formatFloors } from '../format';
 import { syncNow, workoutSaved } from '../services';
 import { useAppSelector } from '../store';
 import { ACTIVITY_LABELS, type User, usesGps } from '../types';
+import { useAction } from '../useAction';
 import { ReplayScreen } from './ReplayScreen';
 
 export function HistoryScreen({ user }: { user: User }) {
@@ -62,6 +65,8 @@ export function HistoryScreen({ user }: { user: User }) {
 }
 
 function WorkoutCard({ workout, onReplay }: { workout: Workout; onReplay: () => void }) {
+  const sharing = useAction();
+  const parts = useMemo(() => workouts.parts(workout.event_id), [workout.event_id]);
   const details = [formatDuration(workout.duration_seconds ?? 0)];
   if (usesGps(workout.activity_type)) {
     details.unshift(formatDistance(workout.distance_meters ?? 0));
@@ -78,9 +83,19 @@ function WorkoutCard({ workout, onReplay }: { workout: Workout; onReplay: () => 
       <Text style={styles.muted}>
         {formatDate(workout.started_at)} · {details.join(' · ')}
       </Text>
+      <PartList parts={parts} />
       {canReplay(workout) && (
         <Button kind="secondary" title="Replay" onPress={onReplay} />
       )}
+      {workouts.hasMotion(workout.event_id) && (
+        <Button
+          kind="secondary"
+          title="Share movement data"
+          busy={sharing.busy}
+          onPress={() => sharing.run(() => shareMovement(workout))}
+        />
+      )}
+      <ErrorText>{sharing.error}</ErrorText>
       {workout.status === 'rejected' && (
         <>
           <ErrorText>{workout.detail ?? 'The server did not accept this workout.'}</ErrorText>

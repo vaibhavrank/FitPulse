@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { workouts } from '../db';
+import { type Part, PART_COLORS, PART_LABELS } from '../detect/parts';
 import type { Climb } from '../height/climbs';
 import { toScene } from '../height/scene';
 import { colors } from '../theme';
@@ -39,10 +40,11 @@ export const ROUTE_SETUP = `
   }, '${BUILDINGS_3D}');
   for (const source of ['past', 'now']) {
     line(source + '-glow', source, 'line',
-      { 'line-color': '${colors.trail}', 'line-width': 16, 'line-blur': 12, 'line-opacity': 0.45 });
+      { 'line-color': ['coalesce', ['get', 'color'], '${colors.trail}'], 'line-width': 16, 'line-blur': 12, 'line-opacity': 0.45 });
   }
   for (const source of ['past', 'now']) {
-    line(source + '-line', source, 'line', { 'line-color': '${colors.primary}', 'line-width': 6 });
+    line(source + '-line', source, 'line',
+      { 'line-color': ['coalesce', ['get', 'color'], '${colors.primary}'], 'line-width': 6 });
   }
   line('light', 'now', 'light', { 'line-color': '#CCFBF1', 'line-width': 4, 'line-blur': 1 });
   const raise = (id, source, kind, color, opacity) => map.addLayer({
@@ -54,8 +56,8 @@ export const ROUTE_SETUP = `
       'fill-extrusion-height': ['get', 'top'],
     },
   });
-  raise('past-wall', 'past', 'wall', '${colors.trail}', 0.7);
-  raise('now-wall', 'now', 'wall', '${colors.trail}', 0.7);
+  raise('past-wall', 'past', 'wall', ['coalesce', ['get', 'color'], '${colors.trail}'], 0.7);
+  raise('now-wall', 'now', 'wall', ['coalesce', ['get', 'color'], '${colors.trail}'], 0.7);
   raise('light-wall', 'now', 'light-wall', '#F0FDFA', 0.9);
   // Towers are drawn before the buildings, which would hide them otherwise.
   const tower = (id, source, filter, color, opacity) => map.addLayer({
@@ -67,7 +69,7 @@ export const ROUTE_SETUP = `
     },
   }, '${BUILDINGS_3D}');
   tower('steps', 'towers', 'step',
-    ['match', ['get', 'flight'], 0, '${colors.trail}', '#99E6DB'], 1);
+    ['match', ['get', 'flight'], 0, '${PART_COLORS.stairs}', '#D8B4FE'], 1);
   tower('frames', 'towers', 'frame', '#64748B', 1);
   tower('cabins', 'cabin', null, '${colors.you}', 0.9);
   tower('glass', 'towers', 'glass', '#BFDBFE', 0.3);
@@ -123,6 +125,9 @@ export const ROUTE_SETUP = `
   let replay = null;
   /** Stairs and lifts, with the 'angle' of their tower and the direction of 'view'. */
   let climbs = [];
+  /** Activities, each with 'from' and 'to' in seconds, 'label' and 'color'. */
+  let parts = [];
+  const partAt = (time) => parts.findLast(({ from, to }) => from <= time && time <= to);
   /** Height where the workout began. */
   let startLevel = 0;
   /** Height at each known time, over all climbs. */
@@ -155,13 +160,17 @@ export const ROUTE_SETUP = `
       .flatMap((part) => strips(part, 3.5 * scale))
       .map(({ ring, length }) => {
         at += length;
-        const base = levelAt(levels, timeAt(path, along, Math.max(0, at)), startLevel);
-        return feature('Polygon', [ring], { kind, base, top: base + heightAt(head - at) + extra });
+        const time = timeAt(path, along, Math.max(0, at));
+        const base = levelAt(levels, time, startLevel);
+        const top = base + heightAt(head - at) + extra;
+        return feature('Polygon', [ring], { kind, base, top, color: partAt(time)?.color });
       });
   }
 
+  /** Lines along a part of the path, each in the colour of its activity. */
   const lines = (from, to, kind) =>
-    between(path, along, from, to).map((part) => feature('LineString', part, { kind }));
+    inColors(path, along, parts, from, to).flatMap(({ from: start, to: end, color }) =>
+      between(path, along, start, end).map((part) => feature('LineString', part, { kind, color })));
 
   /** Height of the user above the lowest place of the workout. */
   const levelNow = () => levelAt(levels, shown, startLevel);
@@ -197,8 +206,13 @@ export const ROUTE_SETUP = `
     if (!isClose && showsAll() && following) overview();
   }
 
-  /** What the sign says: the way the user climbs, and floors from where the workout began. */
+  /** What the sign says: the activity, or the way the user climbs, and floors from the start. */
   function describe(level) {
+    const activity = climb ? '' : partAt(shown)?.label ?? '';
+    const floors = describeClimb(level);
+    return [activity, floors].filter(Boolean).join(' · ');
+  }
+  function describeClimb(level) {
     if (climbs.length === 0) return '';
     const floors = Math.round((level - startLevel) / FLOOR);
     const floor = floors === 0 ? 'Start floor' : 'Floor ' + (floors > 0 ? '+' : '−') + Math.abs(floors);
@@ -420,6 +434,12 @@ export const ROUTE_SETUP = `
     wake();
   };
 
+  window.showParts = (found) => {
+    parts = found;
+    drawn = -1;
+    wake();
+  };
+
   const climbTimes = () => climbs.map(({ levels: own }) => [own[0][0], own[own.length - 1][0]]);
 
   window.show3d = (on) => {
@@ -545,6 +565,8 @@ interface Props {
   /** When the user paused, in the seconds of the route. */
   pauses: number[];
   climbs: Climb[];
+  /** The activities of the workout, which colour the route. */
+  parts: Part[];
   /** Metres covered so far. */
   distance: number;
   /** Shows the route again from its start instead of where the user is now. */
@@ -564,15 +586,20 @@ function useStart() {
 }
 
 /** Live map of a workout. It follows the user, and its arrow glides from point to point. */
-export function RouteMap({ route, pauses, climbs, distance, replay }: Props) {
+export function RouteMap({ route, pauses, climbs, parts, distance, replay }: Props) {
   const [in3d, setIn3d] = useState(() => workouts.getSetting<boolean>(VIEW_SETTING) ?? true);
   const [following, setFollowing] = useState(true);
   const [recentred, setRecentred] = useState(0);
   const start = useStart();
   const points = useMemo(() => {
-    const { path, climbs: placed, start: level } = toScene(route, pauses, climbs);
+    const { path, climbs: placed, start: level } = toScene(route, pauses, climbs, start);
     return `showRoute(${JSON.stringify(path)}, ${JSON.stringify(placed)}, ${level})`;
-  }, [route, pauses, climbs]);
+  }, [route, pauses, climbs, start]);
+  const activities = useMemo(
+    () => JSON.stringify(parts.map(({ kind, from, to }) =>
+      ({ from, to, label: PART_LABELS[kind], color: PART_COLORS[kind] }))),
+    [parts],
+  );
   return (
     <View style={styles.map}>
       <MapPage
@@ -581,6 +608,7 @@ export function RouteMap({ route, pauses, climbs, distance, replay }: Props) {
           `show3d(${in3d})`,
           `showStart(${JSON.stringify(start)})`,
           points,
+          `showParts(${activities})`,
           `showKilometres(${Math.floor(distance / 1000)})`,
           `follow(${recentred})`,
           `openReplay(${replay !== null})`,

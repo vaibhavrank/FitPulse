@@ -76,6 +76,24 @@ export const PATH_SCRIPT = `
   }
 
   /**
+   * Cuts a stretch of the route, given as two distances, where the activity changes. Between
+   * two activities, and without any, there is no colour.
+   */
+  function inColors(path, along, parts, from, to) {
+    const cuts = [];
+    let at = from;
+    for (const part of parts) {
+      const start = Math.max(at, Math.min(to, distanceAt(path, along, part.from)));
+      const end = Math.max(start, Math.min(to, distanceAt(path, along, part.to)));
+      if (start > at) cuts.push({ from: at, to: start });
+      if (end > start) cuts.push({ from: start, to: end, color: part.color });
+      at = end;
+    }
+    if (to > at) cuts.push({ from: at, to });
+    return cuts;
+  }
+
+  /**
    * How far a replay is at each point, in seconds of the workout. Long stops are cut short,
    * because nothing moves then. Each climb, as [from, to] in seconds, gets enough time to be seen.
    */

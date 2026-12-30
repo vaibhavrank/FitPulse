@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { BackHandler, StyleSheet, Text, View } from 'react-native';
 
 import { Button, Stat, styles } from '../components/ui';
+import type { Part } from '../detect/parts';
 import { formatDistance, formatDuration } from '../format';
 import { distancesAlong } from '../geo';
 import type { Climb } from '../height/climbs';
@@ -19,6 +20,7 @@ export interface ReplayedWorkout {
   route: RoutePoint[];
   pauses: number[];
   climbs: Climb[];
+  parts: Part[];
   /** Length of the whole workout, which can go on after the last GPS point. */
   seconds: number;
 }

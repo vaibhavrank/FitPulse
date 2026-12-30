@@ -15,6 +15,7 @@ import { servers } from './src/api';
 import { type Tab, TabBar } from './src/components/TabBar';
 import { styles as ui } from './src/components/ui';
 import { phone } from './src/push';
+import { sensing } from './src/recording/sensing';
 import { AccountScreen } from './src/screens/AccountScreen';
 import { HistoryScreen } from './src/screens/HistoryScreen';
 import { MapScreen } from './src/screens/MapScreen';
@@ -74,6 +75,8 @@ function Home({ user }: { user: User }) {
   const [tab, setTab] = useState<Tab>('Record');
   const squads = useSquads(user.id);
   useAutomaticSync();
+  // Goes on with a workout that was in progress when Android closed the app.
+  useEffect(() => sensing.update(), []);
   usePushNotifications(user.id);
 
   return (
