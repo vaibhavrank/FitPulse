@@ -29,13 +29,21 @@ test('during a climb the route stays at one place, and time goes on', () => {
 test('a second climb nearby is in the same tower, and one further away is not', () => {
   const again: Climb = { kind: 'stairs', points: [[42, 0], [50, 3]] };
   expect(new Set(toScene(ROUTE, [], [DOWN, again]).climbs.map(({ place }) => String(place))).size).toBe(1);
-  const far: RoutePoint[] = [...ROUTE.slice(0, 5), [77, 28.01, 41], [77, 28.01, 60]];
+  const far: RoutePoint[] = [...ROUTE.slice(0, 5), [77, 28.01, 41], [77, 28.01, 49], [77, 28.01, 60]];
   expect(new Set(toScene(far, [], [DOWN, again]).climbs.map(({ place }) => String(place))).size).toBe(2);
 });
 
 test('pauses are still marked, and without a route there is no scene', () => {
   expect(toScene(ROUTE, [15], []).path[2]).toEqual([77, 28.0002, 20, 1]);
   expect(toScene([], [], [DOWN])).toEqual({ path: [], climbs: [], start: 0 });
+});
+
+test('indoors without GPS, stairs stand where the user was last seen', () => {
+  const { path, climbs } = toScene([], [], [DOWN], [77.5, 12.9]);
+  expect(climbs[0].place).toEqual([77.5, 12.9]);
+  expect(path.at(-1)).toEqual([77.5, 12.9, 38]);
+  // Until there is a climb, the map does not claim to know the place.
+  expect(toScene([], [], [], [77.5, 12.9]).path).toEqual([]);
 });
 
 test('a replay gives a short lift enough time', () => {

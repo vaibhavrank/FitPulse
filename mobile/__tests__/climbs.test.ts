@@ -2,6 +2,7 @@ import type { HeightReading } from '../modules/height-sensor';
 import { WorkoutStore } from '../src/db/workouts';
 import { type Climb, floorLabel, levelAt, levels, totals, withoutHills } from '../src/height/climbs';
 import { ClimbTracker } from '../src/height/climbTracker';
+import type { RoutePoint } from '../src/types';
 import { openTestDatabase } from '../test-support/sqlite';
 import { Phone, START } from '../test-support/phone';
 
@@ -20,6 +21,9 @@ function record(move: (phone: Phone) => void) {
   );
   return { store, climbs: store.climbs('a') };
 }
+/** Points to the north, each as [seconds, metres]. */
+const north = (...points: [number, number][]) =>
+  points.map(([seconds, metres]): RoutePoint => [77, 28 + metres / 111_195, seconds]);
 const rise = ({ points }: Climb) => points[points.length - 1][1];
 
 test('tells stairs from a lift, up and down', () => {
@@ -72,10 +76,30 @@ test('climbs stay when the workout is sent, and go when it is discarded', () => 
 
 test('a hill is not stairs', () => {
   const climb: Climb = { kind: 'stairs', points: [[10, 0], [40, 5]] };
-  // 0.0001 degrees of latitude are 11 m.
-  expect(withoutHills([climb], [[77, 28, 0], [77, 28.0009, 40]])).toEqual([]);
-  expect(withoutHills([climb], [[77, 28, 0], [77, 28.0001, 40]])).toEqual([climb]);
+  expect(withoutHills([climb], north([0, 0], [40, 100]))).toEqual([]);
+  expect(withoutHills([climb], north([0, 0], [40, 11]))).toEqual([climb]);
   expect(withoutHills([climb], [])).toEqual([climb]);
+});
+
+test('stairs stay although GPS strays indoors', () => {
+  const climb: Climb = { kind: 'stairs', points: [[20, 0], [30, 3]] };
+  // Walked north at 1.4 m/s, then GPS jumps back or aside by up to 30 m.
+  expect(withoutHills([climb], north([0, 0], [10, 14], [20, 28], [30, 0]))).toEqual([climb]);
+  const aside: RoutePoint[] = [...north([0, 0], [10, 14], [20, 28]), [77.0003, 28.00025, 30]];
+  expect(withoutHills([climb], aside)).toEqual([climb]);
+});
+
+test('a short slope at an even pace is a hill, on foot and on a bike', () => {
+  const slope: Climb = { kind: 'stairs', points: [[20, 0], [32, 2.2]] };
+  expect(withoutHills([slope], north([0, 0], [10, 14], [20, 28], [30, 42]))).toEqual([]);
+  const ride: Climb = { kind: 'lift', points: [[20, 0], [22, -2]] };
+  // The next point is not there yet, but nobody rides into a lift at 6 m/s.
+  expect(withoutHills([ride], north([10, 0], [20, 60]))).toEqual([]);
+});
+
+test('stairs after getting off a bike are shown', () => {
+  const climb: Climb = { kind: 'stairs', points: [[20, 0], [40, 6]] };
+  expect(withoutHills([climb], north([0, 0], [10, 60], [20, 100], [30, 105], [40, 108]))).toEqual([climb]);
 });
 
 test('heights, floors and totals', () => {

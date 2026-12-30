@@ -23,12 +23,12 @@ import {
   startWorkout,
 } from '../recording/recorder';
 import { workoutSaved } from '../services';
+import { ClimbDrawing } from '../stairs/ClimbDrawing';
 import { STAIR_GOAL, StairClimb } from '../stairs/StairClimb';
 import {
   ACTIVITY_LABELS,
   ACTIVITY_TYPES,
   type ActivityType,
-  recordsClimbs,
   type RoutePoint,
   usesGps,
 } from '../types';
@@ -44,7 +44,7 @@ const CLIMB_HINT = `${GPS_HINT} Stairs and lifts on the way are shown too, witho
 const HINTS: Record<ActivityType, string> = {
   RUN: CLIMB_HINT,
   WALK: CLIMB_HINT,
-  CYCLING: GPS_HINT,
+  CYCLING: CLIMB_HINT,
   HIIT: 'HIIT earns XP by time, so your location is not used.',
   STAIRS: 'Each floor you climb earns 5 XP. Lifts are shown but earn nothing. Your location is not used.',
 };
@@ -178,8 +178,8 @@ function ActiveWorkout({ workout, onEnded }: ActiveWorkoutProps) {
 
   const seconds = interrupted ? (route.at(-1)?.[2] ?? 0) : workouts.elapsed(workout, now);
   // Stair climbs count floors as well, on their own screen.
-  const { climbs } = useClimbs(workout, {
-    enabled: !paused && recordsClimbs(workout.activity_type) && workout.activity_type !== 'STAIRS',
+  const { climbs, available } = useClimbs(workout, {
+    enabled: !paused && workout.activity_type !== 'STAIRS',
   });
   const pauses = useMemo(() => workouts.pauses(workout), [workout, paused]);
 
@@ -253,7 +253,10 @@ function ActiveWorkout({ workout, onEnded }: ActiveWorkoutProps) {
           replay={replay.isOpen ? replay.control : null}
         />
       ) : (
-        <View style={styles.grow} />
+        // Without GPS there is no map, so the climb is drawn in a building.
+        <View style={[styles.grow, { padding: 16 }]}>
+          {climbs.length > 0 && <ClimbDrawing climbs={climbs} />}
+        </View>
       )}
       {replay.isOpen ? (
         <ReplayPanel
@@ -272,6 +275,11 @@ function ActiveWorkout({ workout, onEnded }: ActiveWorkoutProps) {
             {gps && <Stat label="Distance" value={formatDistance(distance)} />}
           </View>
           <ClimbStats climbs={withoutHills(climbs, route)} />
+          {!available && (
+            <Text style={styles.muted}>
+              This phone has no air pressure sensor, so stairs and lifts cannot be shown.
+            </Text>
+          )}
           {gps && !interrupted && !paused && route.length === 0 && (
             <Text style={styles.muted}>Waiting for a GPS signal. It works best outdoors.</Text>
           )}
@@ -300,7 +308,7 @@ function ActiveWorkout({ workout, onEnded }: ActiveWorkoutProps) {
             // After an interruption the workout has to be continued first.
             onPause={interrupted ? undefined : pause}
             onResume={resume}
-            onReplay={distance > 0 ? replay.open : undefined}
+            onReplay={gps && (distance > 0 || climbs.length > 0) ? replay.open : undefined}
             onFinish={finish}
             onDiscard={confirmDiscard}
           />

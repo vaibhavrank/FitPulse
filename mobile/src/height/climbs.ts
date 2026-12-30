@@ -66,20 +66,50 @@ export function floorLabel(metres: number): string {
 
 /** Stairs rise about 0.6 m for each metre ahead; few roads rise more than 0.15 m. */
 const HILL_SLOPE = 0.3;
-/** GPS moves this much indoors even when the user does not. */
-const GPS_ERROR_METERS = 15;
+/** Points are recorded up to this error, so indoors GPS can stray that far. */
+const GPS_ERROR_METERS = 35;
+/** The pace before a climb is measured over this time. */
+const BEFORE_SECONDS = 15;
+/** Metres per second. Slower than this, a pace says nothing; GPS strays as fast. */
+const WALKING = 0.8;
+/** Nobody goes this fast on stairs, so a rise at first is taken for a hill. */
+const FAST = 2.5;
+const GPS_LOST_SECONDS = 10;
 
-/** Leaves out climbs during which the user went too far for stairs: those are hills. */
+/** Leaves out climbs during which the user simply went on: those are hills. */
 export function withoutHills(climbs: Climb[], route: RoutePoint[]): Climb[] {
-  return climbs.filter(({ points }) => {
-    const [from, to] = [points[0], points[points.length - 1]];
-    const start = positionAt(route, from[0]);
-    const end = positionAt(route, to[0]);
-    if (!start || !end) return true;
-    const heights = points.map(([, metres]) => metres);
-    const rise = Math.max(...heights) - Math.min(...heights);
-    return distanceBetween(start, end) <= Math.max(GPS_ERROR_METERS, rise / HILL_SLOPE);
-  });
+  return climbs.filter((climb) => !isHill(climb, route));
+}
+
+function isHill({ points }: Climb, route: RoutePoint[]): boolean {
+  const [from, to] = [points[0][0], points[points.length - 1][0]];
+  const start = route.findLast((point) => point[2] <= from);
+  if (!start) return false;
+  // Without a recent point, the pace before is unknown and counts as standing still.
+  const earlier =
+    route.find((point) => point[2] >= from - BEFORE_SECONDS && point[2] <= start[2]) ?? start;
+  const before = pace(earlier, start);
+  const end = route.findLast((point) => point[2] <= to)!;
+  if (end === start) return before.speed > FAST && to - start[2] < GPS_LOST_SECONDS;
+
+  const during = pace(start, end);
+  const heights = points.map(([, metres]) => metres);
+  const rise = Math.max(...heights) - Math.min(...heights);
+  if (during.metres > Math.max(GPS_ERROR_METERS, rise / HILL_SLOPE)) return true;
+  // Someone who takes the stairs slows down. GPS that strays rarely goes the same way as before.
+  const wentOn =
+    before.speed > WALKING &&
+    before.east * during.east + before.north * during.north > 0.6 * before.speed ** 2;
+  return wentOn;
+}
+
+/** Straight from one point to another, in metres and metres per second. */
+function pace(a: RoutePoint, b: RoutePoint) {
+  const metres = distanceBetween(a, b);
+  const seconds = Math.max(1, b[2] - a[2]);
+  const north = distanceBetween(a, [a[0], b[1], 0]) * Math.sign(b[1] - a[1]);
+  const east = distanceBetween(a, [b[0], a[1], 0]) * Math.sign(b[0] - a[0]);
+  return { metres, speed: metres / seconds, north: north / seconds, east: east / seconds };
 }
 
 /** The last point up to a time, or the first point of all. */
