@@ -71,7 +71,7 @@ export const ROUTE_SETUP = `
   tower('steps', 'towers', 'step',
     ['match', ['get', 'flight'], 0, '${PART_COLORS.stairs}', '#D8B4FE'], 1);
   tower('frames', 'towers', 'frame', '#64748B', 1);
-  tower('cabins', 'cabin', null, '${colors.you}', 0.9);
+  tower('cabins', 'cabin', null, '${PART_COLORS.lift}', 0.9);
   tower('glass', 'towers', 'glass', '#BFDBFE', 0.3);
   // The path matters more than the buildings around it, and most of all inside one.
   const fadeBuildings = (opacity) =>
@@ -89,6 +89,10 @@ export const ROUTE_SETUP = `
     '@keyframes pulse{from{transform:scale(.4);opacity:.6}to{transform:scale(2);opacity:0}}' +
     '.km{padding:7px 14px;border-radius:16px;background:${colors.you};color:#fff;' +
     'font-weight:700;font-size:17px;pointer-events:none}' +
+    '.flag{padding:3px 9px;border:2px solid #fff;border-radius:12px;color:#fff;font-weight:600;' +
+    'font-size:12px;white-space:nowrap;pointer-events:none;box-shadow:0 1px 5px rgba(15,23,42,.35)}' +
+    '.flag{z-index:2}.flag.small{z-index:1}.me,.floor{z-index:3}' +
+    '.flag.small{width:12px;height:12px;padding:0;font-size:0}.flag.hidden{visibility:hidden}' +
     '.floor{padding:6px 12px;border-radius:14px;background:${colors.text};color:#fff;' +
     'font-weight:600;font-size:15px;white-space:nowrap;pointer-events:none}';
   document.head.append(style);
@@ -193,6 +197,60 @@ export const ROUTE_SETUP = `
   }
   map.on('move', placeArrow);
 
+  /** Where each activity began, as a marker with its name. */
+  let flags = [];
+  function plantFlags() {
+    for (const flag of flags) flag.marker.remove();
+    flags = path.length === 0 ? [] : parts.filter((part) => part.flag).map(({ from, label, color, isClimb }) => {
+      const element = document.createElement('div');
+      element.className = 'flag hidden';
+      element.style.background = color;
+      element.textContent = label;
+      const at = pointAt(path, along, distanceAt(path, along, from));
+      const marker = new maplibregl.Marker({ element }).setLngLat(at).addTo(map);
+      return { from, at, element, marker, isClimb, wide: 0 };
+    });
+    // The first ones get the room: climbs, which are hard to see from afar, then the latest.
+    flags.reverse().sort((a, b) => b.isClimb - a.isClimb);
+  }
+  /** Shows the flags that the replay has passed, one above the other where they would overlap. */
+  function placeFlags() {
+    const plane = map.getCenterElevation();
+    const me = map.project(pointer.getLngLat() ?? map.getCenter());
+    // The arrow, and the sign above it.
+    const taken = [[me.x - 24, me.x + 24, me.y - 24, me.y + 24]];
+    if (floorSign.textContent) {
+      const half = floorSign.offsetWidth / 2;
+      taken.push([me.x - half, me.x + half, me.y - 66, me.y - 34]);
+    }
+    // Close to a climb, flags would hide the stairs. The arrow has a sign of its own.
+    const isShown = (flag) => replay && !(climb && in3d) && flag.from <= shown;
+    for (const flag of flags) {
+      const classes = flag.element.classList;
+      classes.toggle('hidden', !isShown(flag));
+      if (!isShown(flag)) continue;
+      const height = in3d ? levelAt(levels, flag.from, startLevel) : 0;
+      const seen = Math.abs(height - plane) < 0.01 ? flag.at : groundBehind(
+        flag.at, height - plane, map.transform.getCameraLngLat().toArray(),
+        map.transform.getCameraAltitude() - plane);
+      flag.marker.setLngLat(seen);
+      const { x, y } = map.project(seen);
+      flag.wide ||= classes.contains('small') ? 0 : flag.element.offsetWidth;
+      const boxAt = (rise) =>
+        [x - flag.wide / 2, x + flag.wide / 2, y - 12 - rise, y + 12 - rise];
+      const isFree = (rise) => taken.every(([left, right, top, bottom]) => {
+        const box = boxAt(rise);
+        return box[0] > right || box[1] < left || box[2] > bottom || box[3] < top;
+      });
+      // While the camera follows, a pile of names would be in the way, so dots have to do.
+      const rise = (showsAll() ? [0, 26, 52] : [0]).find(isFree);
+      if (rise !== undefined) taken.push(boxAt(rise));
+      classes.toggle('small', rise === undefined);
+      flag.marker.setOffset([0, -(rise ?? 0)]);
+    }
+  }
+  map.on('move', placeFlags);
+
   /** Starts and ends the close view of a climb. */
   function changeClimb(next) {
     if (next === climb) return;
@@ -261,6 +319,7 @@ export const ROUTE_SETUP = `
     const text = describe(level);
     if (floorSign.textContent !== text) floorSign.textContent = text;
     placeArrow();
+    placeFlags();
     drawTowers(level);
 
     const done = lastUpTo(along, head);
@@ -415,7 +474,9 @@ export const ROUTE_SETUP = `
     });
     if (wasOn >= 0) climb = climbs[wasOn] ?? null;
     if (replay) {
-      replay.clock = replayClock(path, climbTimes());
+      replay.clock = replayClock(path, climbTimes(), partTimes());
+      tellParts();
+      plantFlags();
       return wake();
     }
     const end = path[path.length - 1][2];
@@ -434,9 +495,22 @@ export const ROUTE_SETUP = `
     wake();
   };
 
+  const partTimes = () => parts.map(({ from, to }) => [from, to]);
+  /** Tells the app at which part of the replay each activity begins and ends. */
+  function tellParts() {
+    if (!replay) return;
+    send({ type: 'replayParts', ranges: partTimes().map((times) =>
+      times.map((time) => replayPart(path, replay.clock, time))) });
+  }
+
   window.showParts = (found) => {
     parts = found;
     drawn = -1;
+    plantFlags();
+    if (replay && path.length > 0) {
+      replay.clock = replayClock(path, climbTimes(), partTimes());
+      tellParts();
+    }
     wake();
   };
 
@@ -476,7 +550,8 @@ export const ROUTE_SETUP = `
   window.openReplay = (open) => {
     if (open === Boolean(replay) || path.length === 0) return;
     const total = along[along.length - 1];
-    const length = Math.min(30, 20 + total / 1000) + Math.min(15, 3 * climbs.length);
+    const length = Math.min(30, 20 + total / 1000) + Math.min(15, 3 * climbs.length) +
+      Math.min(15, 1.5 * Math.max(0, parts.length - climbs.length));
     const bounds = boundsOf(path);
     const size = apart(bounds.getSouthWest().toArray(), bounds.getNorthEast().toArray());
     const wanted = Math.min(40, total / length / 25);
@@ -485,7 +560,7 @@ export const ROUTE_SETUP = `
     scale = open ? Math.max(1, still ? size / 150 : wanted) : 1;
     replay = open ? {
       at: 0, length, still, speed: 1, playing: false, ended: false,
-      scale, clock: replayClock(path, climbTimes()), zoom: FOLLOW.zoom - Math.log2(scale),
+      scale, clock: replayClock(path, climbTimes(), partTimes()), zoom: FOLLOW.zoom - Math.log2(scale),
     } : null;
     climb = null;
     fadeBuildings(0.5);
@@ -496,6 +571,9 @@ export const ROUTE_SETUP = `
     placed = false;
     drawn = -1;
     lastPoint = -Infinity;
+    plantFlags();
+    placeFlags();
+    tellParts();
     follow();
   };
   window.playReplay = (playing, speed) => {
@@ -558,6 +636,8 @@ export interface ReplayControl {
   /** Where the user moved the replay to. The count tells apart moves to the same place. */
   seek: { part: number; count: number };
   onProgress: (progress: ReplayProgress) => void;
+  /** Where in the replay, from 0 to 1, each activity begins and ends. */
+  onParts?: (ranges: [from: number, to: number][]) => void;
 }
 
 interface Props {
@@ -597,7 +677,7 @@ export function RouteMap({ route, pauses, climbs, parts, distance, replay }: Pro
   }, [route, pauses, climbs, start]);
   const activities = useMemo(
     () => JSON.stringify(parts.map(({ kind, from, to }) =>
-      ({ from, to, label: PART_LABELS[kind], color: PART_COLORS[kind] }))),
+      ({ from, to, label: PART_LABELS[kind], color: PART_COLORS[kind], flag: kind !== 'still', isClimb: kind === 'stairs' || kind === 'lift' }))),
     [parts],
   );
   return (
@@ -618,6 +698,9 @@ export function RouteMap({ route, pauses, climbs, parts, distance, replay }: Pro
         onMessage={(message) => {
           if (message.type === 'following') {
             setFollowing((message as { type: string; following: boolean }).following);
+          }
+          if (message.type === 'replayParts') {
+            replay?.onParts?.((message as { type: string; ranges: [number, number][] }).ranges);
           }
           if (message.type === 'replay') {
             replay?.onProgress(message as { type: string } & ReplayProgress);

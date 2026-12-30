@@ -54,6 +54,10 @@ function RouteReplay({ workout, onClose }: Props) {
     });
   useEffect(() => void load(), []);
 
+  if (replayed && replayed.route.length === 0) {
+    // Indoors GPS may not have found the phone at all.
+    return <StairReplay {...replayed} onClose={onClose} />;
+  }
   if (replayed) return <Player workout={replayed} onClose={onClose} />;
   return (
     <View style={[styles.screen, styles.grow, { justifyContent: 'center' }]}>

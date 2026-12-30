@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { BackHandler, StyleSheet, Text, View } from 'react-native';
+import { BackHandler, Pressable, ScrollView, type ScrollViewInstance, StyleSheet, Text, View } from 'react-native';
 
 import { Button, Stat, styles } from '../components/ui';
-import type { Part } from '../detect/parts';
+import { PART_COLORS, PART_LABELS } from '../detect/parts';
 import { formatDistance, formatDuration } from '../format';
 import { distancesAlong } from '../geo';
 import type { Climb } from '../height/climbs';
@@ -10,6 +10,7 @@ import { colors } from '../theme';
 import type { ActivityType, RoutePoint } from '../types';
 import { controls } from './MapControls';
 import type { ReplayControl, ReplayProgress } from './RouteMap';
+import { describePart, partIndexAt, type ReplayedPart } from './story';
 
 const SPEEDS = [1, 2, 0.5];
 const START: ReplayProgress = { part: 0, seconds: 0, ended: false };
@@ -20,7 +21,7 @@ export interface ReplayedWorkout {
   route: RoutePoint[];
   pauses: number[];
   climbs: Climb[];
-  parts: Part[];
+  parts: ReplayedPart[];
   /** Length of the whole workout, which can go on after the last GPS point. */
   seconds: number;
 }
@@ -32,11 +33,13 @@ export function useReplay({ isOpen: opensAtOnce = false } = {}) {
   const [playing, setPlaying] = useState(true);
   const [speed, setSpeed] = useState(1);
   const [seek, setSeek] = useState({ part: 0, count: 0 });
+  const [ranges, setRanges] = useState<[number, number][]>([]);
 
   const control: ReplayControl = {
     playing,
     speed,
     seek,
+    onParts: setRanges,
     onProgress: (next) => {
       setProgress(next);
       if (next.ended) setPlaying(false);
@@ -54,6 +57,8 @@ export function useReplay({ isOpen: opensAtOnce = false } = {}) {
     close: () => setIsOpen(false),
     control,
     progress,
+    /** Where in the replay each activity begins and ends. Empty until the map has told. */
+    ranges,
     setPlaying,
     nextSpeed: () => setSpeed(SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length]),
     seekTo: (part: number) => {
@@ -73,13 +78,16 @@ interface PanelProps {
 
 /** Controls below the map during a replay. */
 export function ReplayPanel({ replay, workout, stat, onClose }: PanelProps) {
-  const { control, progress, setPlaying, nextSpeed, seekTo } = replay;
-  const { type, route, pauses, seconds } = workout;
+  const { control, progress, ranges, setPlaying, nextSpeed, seekTo } = replay;
+  const { type, route, pauses, climbs, parts, seconds } = workout;
   const distances = useMemo(() => distancesAlong(route, type, pauses), [route, type, pauses]);
   const reached = progress.ended
     ? route.length - 1
     : route.findLastIndex((point) => point[2] <= progress.seconds);
   const wasPlaying = useRef(false);
+  const now = partIndexAt(parts, progress.seconds);
+  // During a jump to another set of parts, the map's answer is still on its way.
+  const isTimed = ranges.length === parts.length;
 
   const close = useRef(onClose);
   close.current = onClose;
@@ -93,7 +101,11 @@ export function ReplayPanel({ replay, workout, stat, onClose }: PanelProps) {
 
   return (
     <View style={controls.sheet}>
-      <Text style={styles.heading}>Replay</Text>
+      {parts.length > 0 ? (
+        <PartNow part={parts[now]} climbs={climbs} />
+      ) : (
+        <Text style={styles.heading}>Replay</Text>
+      )}
       <View style={styles.row}>
         <Stat label="Time" value={formatDuration(progress.ended ? seconds : progress.seconds)} />
         <Stat
@@ -103,6 +115,7 @@ export function ReplayPanel({ replay, workout, stat, onClose }: PanelProps) {
       </View>
       <Slider
         part={progress.part}
+        stretches={isTimed ? ranges.map(([from, to], i) => ({ from, to, color: PART_COLORS[parts[i].kind] })) : []}
         onStart={() => {
           wasPlaying.current = control.playing || progress.ended;
           setPlaying(false);
@@ -110,6 +123,9 @@ export function ReplayPanel({ replay, workout, stat, onClose }: PanelProps) {
         onMove={seekTo}
         onEnd={() => setPlaying(wasPlaying.current)}
       />
+      {isTimed && parts.length > 1 && (
+        <PartChips parts={parts} now={now} onChoose={(i) => seekTo(justInside(ranges[i]))} />
+      )}
       <View style={styles.row}>
         <View style={styles.grow}>
           <Button kind="secondary" title="Close" onPress={onClose} />
@@ -131,15 +147,74 @@ export function ReplayPanel({ replay, workout, stat, onClose }: PanelProps) {
   );
 }
 
+/** Rounding must not end up in the part before. */
+const justInside = ([from, to]: [number, number]) => Math.min(to, from + 0.002);
+
+/** What the user was doing at this moment, from when to when. */
+function PartNow({ part, climbs }: { part: ReplayedPart | undefined; climbs: Climb[] }) {
+  if (!part) return <Text style={styles.heading}>Start</Text>;
+  return (
+    <View style={own.now} accessibilityLiveRegion="polite">
+      <View style={[own.dot, { backgroundColor: PART_COLORS[part.kind] }]} />
+      <Text style={styles.heading}>{PART_LABELS[part.kind]}</Text>
+      <Text style={own.detail}>{describePart(part, climbs)}</Text>
+    </View>
+  );
+}
+
+interface ChipsProps {
+  parts: ReplayedPart[];
+  now: number;
+  onChoose: (index: number) => void;
+}
+
+/** All activities in their order. A tap jumps to the start of one. */
+function PartChips({ parts, now, onChoose }: ChipsProps) {
+  const list = useRef<ScrollViewInstance>(null);
+  const places = useRef<number[]>([]);
+  useEffect(() => {
+    // Keeps the current one in sight, with a bit of the one before.
+    list.current?.scrollTo({ x: Math.max(0, (places.current[now] ?? 0) - 40), animated: true });
+  }, [now]);
+  return (
+    <ScrollView
+      ref={list}
+      horizontal
+      showsHorizontalScrollIndicator={false}
+      style={own.chips}
+      contentContainerStyle={own.chipRow}
+    >
+      {parts.map(({ kind, from }, i) => (
+        <Pressable
+          key={from}
+          accessibilityRole="button"
+          accessibilityLabel={`Go to ${PART_LABELS[kind]} at ${formatDuration(from)}`}
+          accessibilityState={{ selected: i === now }}
+          onLayout={({ nativeEvent }) => {
+            places.current[i] = nativeEvent.layout.x;
+          }}
+          onPress={() => onChoose(i)}
+          style={[own.chip, i === now && { backgroundColor: PART_COLORS[kind], borderColor: PART_COLORS[kind] }]}
+        >
+          <View style={[own.dot, { backgroundColor: i === now ? '#fff' : PART_COLORS[kind] }]} />
+          <Text style={[own.chipText, i === now && own.chipTextNow]}>{PART_LABELS[kind]}</Text>
+        </Pressable>
+      ))}
+    </ScrollView>
+  );
+}
+
 interface SliderProps {
   /** From 0 to 1. */
   part: number;
+  /** Coloured stretches of the bar, from 0 to 1. Without any, the bar fills up instead. */
+  stretches: { from: number; to: number; color: string }[];
   onStart: () => void;
   onMove: (part: number) => void;
   onEnd: () => void;
 }
 
-function Slider({ part, onStart, onMove, onEnd }: SliderProps) {
+function Slider({ part, stretches, onStart, onMove, onEnd }: SliderProps) {
   const width = useRef(1);
   const clamp = (value: number) => Math.min(1, Math.max(0, value));
   const percent = `${clamp(part) * 100}%` as const;
@@ -169,7 +244,20 @@ function Slider({ part, onStart, onMove, onEnd }: SliderProps) {
       style={own.slider}
     >
       <View pointerEvents="none" style={own.track}>
-        <View style={[own.done, { width: percent }]} />
+        {stretches.length === 0 && <View style={[own.done, { width: percent }]} />}
+        {stretches.map(({ from, to, color }) => (
+          <View
+            key={from}
+            style={[
+              own.stretch,
+              {
+                left: `${from * 100}%`,
+                width: `${Math.max(0, to - from) * 100}%`,
+                backgroundColor: color,
+              },
+            ]}
+          />
+        ))}
         <View style={[own.thumb, { left: percent }]} />
       </View>
     </View>
@@ -179,6 +267,38 @@ function Slider({ part, onStart, onMove, onEnd }: SliderProps) {
 const own = StyleSheet.create({
   slider: { height: 44, justifyContent: 'center' },
   track: { height: 6, borderRadius: 3, backgroundColor: colors.border },
+  /** A thin gap keeps two parts of one colour apart. */
+  stretch: {
+    position: 'absolute',
+    top: -1,
+    height: 8,
+    borderRadius: 2,
+    borderRightWidth: 1,
+    borderColor: colors.card,
+  },
+  now: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  dot: { width: 12, height: 12, borderRadius: 6 },
+  detail: {
+    flex: 1,
+    textAlign: 'right',
+    fontSize: 14,
+    color: colors.muted,
+    fontVariant: ['tabular-nums'],
+  },
+  chips: { marginHorizontal: -20, flexGrow: 0 },
+  chipRow: { gap: 8, paddingHorizontal: 20 },
+  chip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    minHeight: 40,
+    paddingHorizontal: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 20,
+  },
+  chipText: { fontSize: 14, fontWeight: '600', color: colors.text },
+  chipTextNow: { color: '#fff' },
   done: { height: 6, borderRadius: 3, backgroundColor: colors.primary },
   thumb: {
     position: 'absolute',
@@ -187,6 +307,8 @@ const own = StyleSheet.create({
     height: 22,
     marginLeft: -11,
     borderRadius: 11,
+    borderWidth: 3,
+    borderColor: colors.card,
     backgroundColor: colors.primary,
   },
 });

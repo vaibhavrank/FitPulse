@@ -95,20 +95,39 @@ export const PATH_SCRIPT = `
 
   /**
    * How far a replay is at each point, in seconds of the workout. Long stops are cut short,
-   * because nothing moves then. Each climb, as [from, to] in seconds, gets enough time to be seen.
+   * because nothing moves then. Each climb, as [from, to] in seconds, gets enough time to be
+   * seen, and so does each other part of the workout.
    */
-  function replayClock(path, climbs = []) {
+  function replayClock(path, climbs = [], parts = []) {
     const climbOf = (i) => climbs.findIndex(([from, to]) => path[i][2] > from && path[i][2] <= to);
     const steps = path.map((point, i) => (i && !point[3] ? point[2] - path[i - 1][2] : 0));
     const usual = steps.filter((step) => step > 0).sort((a, b) => a - b);
     const longest = Math.max(10, 4 * (usual[Math.floor(usual.length / 2)] || 0));
     const cut = steps.map((step, i) => (climbOf(i) < 0 ? Math.min(step, longest) : step));
-    const least = cut.reduce((sum, step) => sum + step, 0) * Math.min(0.15, 0.6 / climbs.length);
+    const whole = cut.reduce((sum, step) => sum + step, 0);
+    const least = whole * Math.min(0.15, 0.6 / climbs.length);
+    const leastPart = whole * Math.min(0.08, 0.4 / parts.length);
+    // Each point belongs to the last part that has begun.
+    const partOf = path.map((point) => parts.findLastIndex(([from]) => from < point[2]));
+    const own = parts.map((part, k) =>
+      cut.reduce((sum, step, i) => sum + (partOf[i] === k && climbOf(i) < 0 ? step : 0), 0));
     let total = 0;
     return cut.map((step, i) => {
       const climb = climbs[climbOf(i)];
-      return (total += climb ? step * Math.max(1, least / (climb[1] - climb[0])) : step);
+      const slower = climb
+        ? least / (climb[1] - climb[0])
+        : partOf[i] >= 0 ? leastPart / own[partOf[i]] : 1;
+      return (total += step * (step > 0 ? Math.max(1, slower) : 1));
     });
+  }
+  /** The part of a replay, from 0 to 1, at which a time in the workout is shown. */
+  function replayPart(path, clock, time) {
+    const all = clock[clock.length - 1];
+    if (!all || time <= path[0][2]) return 0;
+    const i = lastUpTo(path.map((point) => point[2]), time);
+    if (i === path.length - 1) return 1;
+    const share = (time - path[i][2]) / (path[i + 1][2] - path[i][2]);
+    return (clock[i] + (clock[i + 1] - clock[i]) * share) / all;
   }
   /** Time in the workout when a part of the replay, from 0 to 1, has been shown. */
   function replayTime(path, clock, part) {
