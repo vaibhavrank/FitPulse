@@ -4,6 +4,7 @@ import Svg, { Circle, G, Path, Rect, Text as SvgText } from 'react-native-svg';
 
 import { type Climb, FLOOR_METERS, floorLabel, levelAt, levels } from '../height/climbs';
 import type { ClimbKind } from '../height/climbTracker';
+import { PART_COLORS } from '../detect/parts';
 import { colors } from '../theme';
 
 const FLOORS_SHOWN = 8;
@@ -85,7 +86,7 @@ export function ClimbDrawing({ climbs, until }: Props) {
           return (
             <G key={i}>
               <Path d={line} {...stroke} stroke="#fff" strokeWidth={10} />
-              <Path d={line} {...stroke} stroke={colors.primary} strokeWidth={5} />
+              <Path d={line} {...stroke} stroke={PART_COLORS.stairs} strokeWidth={5} />
             </G>
           );
         })}
@@ -106,7 +107,7 @@ export function ClimbDrawing({ climbs, until }: Props) {
               <Path
                 key={i}
                 d={`M${SHAFT.x} ${inLift(low).y}V${inLift(high).y}`}
-                stroke={colors.you}
+                stroke={PART_COLORS.lift}
                 strokeOpacity={0.35}
                 strokeWidth={6}
                 strokeLinecap="round"
@@ -120,7 +121,7 @@ export function ClimbDrawing({ climbs, until }: Props) {
                 height={31}
                 rx={4}
                 fill="#fff"
-                stroke={colors.you}
+                stroke={PART_COLORS.lift}
                 strokeWidth={3}
               />
             )}

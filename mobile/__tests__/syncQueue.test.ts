@@ -161,3 +161,44 @@ test('pauses are sent with the route, and only when there were any', async () =>
   expect(without).not.toHaveProperty('pauses');
   expect(withPause).toMatchObject({ route: [[77, 28, 0], [77, 28, 5]], pauses: [1] });
 });
+
+describe('a workout with several activities', () => {
+  const mixed = () => {
+    const all = setUp();
+    all.store.start({
+      event_id: 'mixed', user_id: 'user', squad_id: 'squad', activity_type: 'MIXED', started_at: START,
+    });
+    all.store.saveParts('mixed', [
+      { kind: 'walk', from: 0, to: 30, metres: 40, up: 3.14, down: 0 },
+      { kind: 'run', from: 30, to: 60, metres: 90, up: 0, down: 0 },
+    ]);
+    all.store.finish('mixed', 60, 130);
+    return all;
+  };
+
+  test('is sent with its parts, and the server decides on type and distance', async () => {
+    const { sync, queue } = mixed();
+    await queue.flush();
+    const [item] = sync.mock.calls[0][0];
+    expect(item.parts).toEqual([
+      { kind: 'walk', start: 0, end: 30, climbed_meters: 3.1, descended_meters: 0 },
+      { kind: 'run', start: 30, end: 60, climbed_meters: 0, descended_meters: 0 },
+    ]);
+    expect(item.climbs).toEqual([]);
+    expect(item).not.toHaveProperty('activity_type');
+    expect(item).not.toHaveProperty('distance_meters');
+  });
+
+  test('waits while the server is too old for parts', async () => {
+    const { sync, queue, statuses } = mixed();
+    sync.mockImplementationOnce(async (items) =>
+      accept(items).map((result) => ({
+        ...result, status: 'rejected', detail: 'activity_type: Field required',
+      })),
+    );
+    expect(await queue.flush()).toBe('error');
+    expect(statuses()).toEqual(['pending']);
+    expect(await queue.flush()).toBe('done');
+    expect(statuses()).toEqual(['synced']);
+  });
+});

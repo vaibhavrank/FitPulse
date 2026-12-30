@@ -23,8 +23,18 @@ export interface Scene {
   start: number;
 }
 
-/** What the map page draws. During a climb the route stays at one place, because GPS strays. */
-export function toScene(route: RoutePoint[], pauses: number[], found: Climb[]): Scene {
+/**
+ * What the map page draws. During a climb the route stays at one place, because GPS strays.
+ * `near` is where the user probably is while GPS has not found them, as is usual indoors.
+ */
+export function toScene(
+  recorded: RoutePoint[],
+  pauses: number[],
+  found: Climb[],
+  near: [longitude: number, latitude: number] | null = null,
+): Scene {
+  const route: RoutePoint[] =
+    recorded.length === 0 && near && found.length > 0 ? [[...near, 0]] : recorded;
   if (route.length === 0) return { path: [], climbs: [], start: 0 };
   const climbs = withoutHills(found, route);
   const known = levels(climbs);

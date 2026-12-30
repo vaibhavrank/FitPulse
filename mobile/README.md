@@ -1,6 +1,6 @@
 # FitPulse Android App
 
-Records workouts with GPS, counts floors on stair climbs, shows stairs and lifts in 3D, keeps them on the phone, and sends them when there is a connection. Built with Expo and React Native.
+Records workouts with GPS, works out by itself when the user walks, runs, cycles, climbs stairs or takes a lift, shows this on a 3D map, keeps them on the phone, and sends them when there is a connection. Built with Expo and React Native.
 
 ## Install it
 
@@ -44,9 +44,9 @@ The app allows unencrypted `http` only when one of these addresses uses it. Use 
 
 ## Try offline recording
 
-1. Sign in, join a squad and start a run.
-2. Turn on Airplane Mode, move around, and finish the run. It shows "Waiting to send".
-3. Turn Airplane Mode off. The run is sent, and its XP appears once on the leaderboard.
+1. Sign in, join a squad and select **Start**.
+2. Turn on Airplane Mode, move around, and finish. The workout shows "Waiting to send".
+3. Turn Airplane Mode off. The workout is sent, and its XP appears once on the leaderboard.
 
 On an emulator, play a route under *Extended controls > Location*.
 
@@ -73,10 +73,12 @@ To see an alert, sign in, allow notifications, and complete a challenge with a t
 | `src/api/` | API client, with token renewal |
 | `src/store/` | Redux state for sign-in and sync |
 | `src/push/` | Registers the phone for alerts at sign-in and removes it at sign-out |
-| `src/map/` | Routes, territories and 3D buildings, drawn by MapLibre with OpenStreetMap data from [OpenFreeMap](https://openfreemap.org). During a workout the map follows the user in 3D, and an arrow glides along the route between GPS points. A paused or finished workout can be replayed on the same map in 20 to 30 seconds; once a workout is sent, its replay needs a connection. A route is drawn offline too; the streets need a connection. The floor a user sets stays on the phone. `floorCounts.json` holds the recorded number of floors of 416,000 buildings in and around India, and `scripts/floor-counts.py` updates it. For any other building, the app asks the server what other users said, and otherwise asks the user once. |
-| `src/stairs/` | Stair climbs: counts floors from the change in air pressure, and draws and replays the way through the building. Lifts are drawn but do not count. The user can correct the count, or tap for each floor on a phone without a pressure sensor. |
-| `src/height/` | Finds stairs and lifts, up and down, during runs, walks and stair climbs. A lift is faster than anyone climbs, or goes up without any steps. `scene.ts` places them on the route, and `src/map/towers.ts` draws them as a staircase and a glass shaft. They stay on the phone and earn no XP on runs and walks. |
-| `modules/height-sensor/` | Android module for air pressure and shaking. Unlike expo-sensors, it goes on with the screen off, for which it keeps the processor awake during a run or walk. |
+| `src/map/` | Routes, territories and 3D buildings, drawn by MapLibre with OpenStreetMap data from [OpenFreeMap](https://openfreemap.org). During a workout the map follows the user in 3D, and an arrow glides along the route between GPS points. A paused or finished workout can be replayed on the same map in 20 to 60 seconds. The replay names each activity, with its time and its distance or floors, and marks on the map where it began; a tap on an activity jumps to it. `story.ts` words this. An indoor workout without a route is replayed in the drawing of a building; once a workout is sent, its replay needs a connection. A route is drawn offline too; the streets need a connection. The floor a user sets stays on the phone. `floorCounts.json` holds the recorded number of floors of 416,000 buildings in and around India, and `scripts/floor-counts.py` updates it. For any other building, the app asks the server what other users said, and otherwise asks the user once. |
+| `src/stairs/` | Stair climbs, offered only on a phone without a pressure sensor, and the replay of stairs without a map. Counts floors from the change in air pressure, and draws and replays the way through the building. Lifts are drawn but do not count. The user can correct the count, or tap for each floor on a phone without a pressure sensor. |
+| `src/detect/` | Works out what the user does each second: standing still, walking, running, cycling or riding in a vehicle. `steps.ts` finds the rhythm of steps, `speed.ts` the speed, and `activity.ts` the most likely sequence of activities, so that later seconds correct earlier ones. `parts.ts` joins them into parts and puts the stairs and lifts between them, and `measure.ts` measures distance and height of each part. The server gets the parts and gives XP for each. The phone keeps the movement of its latest 20 workouts, and **Share movement data** in History sends it to someone who improves the detection. It has no places in it. |
+| `src/recording/sensing.ts` | The only listener to the sensors. It belongs to no screen, so it goes on while another tab is open. |
+| `src/height/` | Finds stairs and lifts, up and down, during every activity. A lift is faster than anyone climbs, or goes up without any steps. `scene.ts` places them on the route, and `src/map/towers.ts` draws them as a staircase and a glass shaft. The server keeps them, so that a replay on another phone shows them too. Stairs earn XP by the floor; lifts earn none. |
+| `modules/height-sensor/` | Android module for air pressure and movement. Without a pressure sensor it sends only movement. Unlike expo-sensors, it goes on with the screen off, for which it keeps the processor awake during a workout. |
 
 ## Test it
 

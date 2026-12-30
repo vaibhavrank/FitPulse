@@ -303,6 +303,7 @@ def test_history_lists_own_activities_newest_first(
         "xp_earned": 111,
         "occurred_at": "2026-12-20T10:00:00Z",
         "floors_climbed": None,
+        "parts": None,
     }
     latest = client.get("/api/v1/activities", params={"limit": 1}).json()
     assert [item["event_id"] for item in latest] == [climb["event_id"]]
@@ -347,7 +348,7 @@ def test_the_route_of_a_past_activity_can_be_read_by_its_user_only(
 
     url = "/api/v1/activities/{}/route"
     own = client.get(url.format(run["event_id"]))
-    assert own.json() == {"points": ROUTE, "pauses": [160]}
+    assert own.json() == {"points": ROUTE, "pauses": [160], "climbs": []}
     assert client.get(url.format(without_gps["event_id"])).status_code == 404
     other = client.get(url.format(run["event_id"]), headers=sign_up(client))
     assert other.status_code == 404

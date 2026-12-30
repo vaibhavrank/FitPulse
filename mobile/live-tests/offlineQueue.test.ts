@@ -8,6 +8,8 @@ import { ApiClient, type Tokens } from '../src/api/client';
 import { FitPulseApi, type Leaderboard } from '../src/api/fitpulse';
 import { WorkoutStore } from '../src/db/workouts';
 import { periodOfDays } from '../src/challenges';
+import { measureDistance } from '../src/detect/measure';
+import type { Part } from '../src/detect/parts';
 import { routeDistance } from '../src/geo';
 import { SyncQueue } from '../src/sync/syncQueue';
 import { openTestDatabase } from '../test-support/sqlite';
@@ -102,6 +104,61 @@ test('workouts finished offline are scored exactly once after reconnecting', asy
   expect(board.total_activities).toBe(3);
   expect(board.total_xp).toBe(history.reduce((sum, workout) => sum + workout.xp_earned!, 0));
   expect((await api.memberNames(squad.id)).get(board.members[0].user_id)).toBe('Asha');
+}, 60_000);
+
+test('a workout with several activities comes back with its parts and climbs', async () => {
+  const api = newApi();
+  const user = await signUp(api, 'Kiran');
+  const squad = await api.createSquad('Mixed test');
+  const store = new WorkoutStore(openTestDatabase());
+  const event_id = randomUUID();
+  const started_at = Date.now() - 60 * 60 * 1000;
+  store.start({ event_id, user_id: user.id, squad_id: squad.id, activity_type: 'MIXED', started_at });
+  // Walks 284 m in 200 s, climbs four floors in 40 s, then rides 606 m in 100 s.
+  const metresAt = (seconds: number) =>
+    1.42 * Math.min(200, seconds) + 6.06 * Math.max(0, seconds - 240);
+  store.addPoints(
+    Array.from({ length: 86 }, (_, i) => ({
+      longitude: 77.5946,
+      latitude: 12.97 + metresAt(i * 4) / 111_195,
+      timestamp: started_at + i * 4000,
+    })),
+  );
+  store.addClimb(event_id, {
+    isNew: true,
+    kind: 'stairs',
+    points: [0, 6.4, 12.8].map((height, i) => ({
+      time: started_at + (200 + i * 20) * 1000,
+      height,
+    })),
+  });
+  const none = { up: 0, down: 0 };
+  const parts: Part[] = [
+    { kind: 'walk', from: 0, to: 200 },
+    { kind: 'stairs', from: 200, to: 240 },
+    { kind: 'cycle', from: 240, to: 340 },
+  ];
+  const { metres, total } = measureDistance(parts, store.points(event_id), []);
+  store.saveParts(event_id, parts.map((part, i) => ({
+    ...part, ...none, metres: metres[i], ...(part.kind === 'stairs' && { up: 12.8 }),
+  })));
+  store.finish(event_id, 340, total);
+  expect(await new SyncQueue(store, api, () => user.id).flush()).toBe('done');
+
+  const [sent] = store.history(user.id);
+  expect(sent.distance_meters).toBeCloseTo(total, 0);
+  // 28.4 XP on foot, 20.2 by bike and 20 for 4 floors.
+  expect(sent.xp_earned).toBe(68);
+  const reinstalled = new WorkoutStore(openTestDatabase());
+  reinstalled.restore(user.id, await api.activities());
+  expect(reinstalled.history(user.id)[0].activity_type).toBe('MIXED');
+  expect(reinstalled.parts(event_id).map(({ kind, up }) => [kind, up]))
+    .toEqual([['walk', 0], ['stairs', 12.8], ['cycle', 0]]);
+  expect((await api.route(event_id)).climbs).toEqual([
+    { kind: 'stairs', points: [[200, 0], [220, 6.4], [240, 12.8]] },
+  ]);
+  const board = await waitForActivities(api, squad.id, 1);
+  expect(board.total_xp).toBe(68);
 }, 60_000);
 
 test('an expired access token is renewed and signing out works', async () => {

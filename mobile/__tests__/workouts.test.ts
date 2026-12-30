@@ -119,6 +119,41 @@ test('a new install gets back earlier workouts without touching the ones on the 
   expect(store.history('other')).toEqual([]);
 });
 
+test('a database from before heights keeps its parts', () => {
+  const db = openTestDatabase();
+  const part = { kind: 'walk' as const, from: 0, to: 60, metres: 70, up: 4, down: 1 };
+  new WorkoutStore(db).saveParts('a', [part]);
+  for (const column of ['parts DROP COLUMN up', 'parts DROP COLUMN down', 'motion DROP COLUMN height']) {
+    db.execSync(`ALTER TABLE ${column}`);
+  }
+  expect(new WorkoutStore(db).parts('a')).toEqual([{ ...part, up: 0, down: 0 }]);
+});
+
+test('a new install gets back what was done in a workout', () => {
+  const store = new WorkoutStore(openTestDatabase());
+  store.restore('user', [
+    {
+      event_id: 'mixed',
+      squad_id: 'squad',
+      activity_type: 'WALK',
+      distance_meters: 70,
+      duration_seconds: 90,
+      xp_earned: 17,
+      occurred_at: new Date(START).toISOString(),
+      floors_climbed: null,
+      parts: [
+        { kind: 'walk', start: 0, end: 60, distance_meters: 70, climbed_meters: 0, descended_meters: 0 },
+        { kind: 'stairs', start: 60, end: 90, distance_meters: 0, climbed_meters: 6.4, descended_meters: 0 },
+      ],
+    },
+  ]);
+  expect(store.history('user')[0].activity_type).toBe('MIXED');
+  expect(store.parts('mixed')).toEqual([
+    { kind: 'walk', from: 0, to: 60, metres: 70, up: 0, down: 0 },
+    { kind: 'stairs', from: 60, to: 90, metres: 0, up: 6.4, down: 0 },
+  ]);
+});
+
 test('a pause stops the clock and survives the app being closed', () => {
   const db = openTestDatabase();
   const before = new WorkoutStore(db);

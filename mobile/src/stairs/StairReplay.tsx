@@ -2,6 +2,8 @@ import { useEffect, useMemo, useRef } from 'react';
 import { View } from 'react-native';
 
 import { styles } from '../components/ui';
+import type { MeasuredPart } from '../detect/measure';
+import { PartList } from '../detect/PartList';
 import { type Climb, floorLabel, levelAt, levels } from '../height/climbs';
 import { climbReplay } from '../height/replayClock';
 import { ReplayPanel, useReplay } from '../map/Replay';
@@ -9,6 +11,8 @@ import { ClimbDrawing } from './ClimbDrawing';
 
 interface Props {
   climbs: Climb[];
+  /** All activities of the workout, if it had more than stairs. */
+  parts?: MeasuredPart[];
   /** Length of the whole workout. */
   seconds: number;
   onClose: () => void;
@@ -16,12 +20,18 @@ interface Props {
 
 const FRAME_MS = 40;
 
-/** Replay of a stair climb in the drawing of the building. */
-export function StairReplay({ climbs, seconds, onClose }: Props) {
+const NO_PARTS: MeasuredPart[] = [];
+
+/** Replay without a map: of a stair climb, or of a workout that GPS could not follow. */
+export function StairReplay({ climbs, parts = NO_PARTS, seconds, onClose }: Props) {
   const replay = useReplay({ isOpen: true });
-  const { length, timeAt } = useMemo(() => climbReplay(climbs), [climbs]);
+  const { length, timeAt, partAt } = useMemo(() => climbReplay(climbs, parts), [climbs, parts]);
   const known = useMemo(() => levels(climbs), [climbs]);
-  const { playing, speed, seek, onProgress } = replay.control;
+  const { playing, speed, seek, onProgress, onParts } = replay.control;
+  useEffect(
+    () => onParts?.(parts.map(({ from, to }) => [partAt(from), partAt(to)])),
+    [parts, partAt],
+  );
   const part = useRef(0);
   const tell = useRef(onProgress);
   tell.current = onProgress;
@@ -48,11 +58,15 @@ export function StairReplay({ climbs, seconds, onClose }: Props) {
   return (
     <View style={styles.grow}>
       <View style={[styles.grow, { padding: 16 }]}>
-        <ClimbDrawing climbs={climbs} until={now} />
+        {climbs.length > 0 ? (
+          <ClimbDrawing climbs={climbs} until={now} />
+        ) : (
+          <PartList parts={parts} />
+        )}
       </View>
       <ReplayPanel
         replay={replay}
-        workout={{ type: 'STAIRS', route: [], pauses: [], climbs, seconds }}
+        workout={{ type: 'STAIRS', route: [], pauses: [], climbs, parts, seconds }}
         stat={{ label: 'Floor', value: floorLabel(levelAt(known, now)) }}
         onClose={onClose}
       />

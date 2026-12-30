@@ -97,15 +97,64 @@ RoutePoint = tuple[
 ]
 
 
+class PartKind(StrEnum):
+    """What a user did in one part of a workout, as the phone worked it out."""
+
+    STILL = "still"
+    WALK = "walk"
+    RUN = "run"
+    CYCLE = "cycle"
+    VEHICLE = "vehicle"
+    STAIRS = "stairs"
+    LIFT = "lift"
+
+
+WorkoutSeconds = Annotated[float, Field(ge=0, le=MAX_DURATION_SECONDS)]
+# Nobody climbs more than this in a day; Mount Everest is lower.
+HeightChange = Annotated[float, Field(ge=0, le=10_000)]
+
+
+class ActivityPart(BaseModel):
+    """One activity within a workout, in seconds since its start without pauses."""
+
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+    kind: PartKind
+    start: WorkoutSeconds
+    end: WorkoutSeconds
+    climbed_meters: HeightChange = 0.0
+    descended_meters: HeightChange = 0.0
+
+
+class MeasuredPart(ActivityPart):
+    """Part with the distance that the server measured."""
+
+    distance_meters: float
+
+
+class Climb(BaseModel):
+    """Stairs or a lift: heights in metres by seconds since the start."""
+
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+
+    kind: Literal["stairs", "lift"]
+    points: list[
+        tuple[WorkoutSeconds, Annotated[float, Field(ge=-10_000, le=10_000)]]
+    ] = Field(min_length=1, max_length=20_000)
+
+
 class SyncedActivity(BaseModel):
-    """Workout finished offline, with either a GPS route or a distance."""
+    """Workout finished offline.
+
+    It is either of one type, with a GPS route or a distance, or has parts of any kind.
+    """
 
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
 
     # Required here: a phone cannot retry a batch safely without it.
     event_id: UUID4
     squad_id: uuid.UUID
-    activity_type: ActivityType
+    activity_type: ActivityType | None = None
     duration_seconds: int
     occurred_at: AwareDatetime
     distance_meters: float | None = None
@@ -117,11 +166,33 @@ class SyncedActivity(BaseModel):
         default_factory=list, max_length=1000
     )
     floors_climbed: int | None = None
+    # Empty if the phone could not tell what the user did.
+    parts: list[ActivityPart] | None = Field(default=None, max_length=5000)
+    climbs: list[Climb] = Field(default_factory=list, max_length=1000)
+
+    @model_validator(mode="after")
+    def check_parts(self) -> "SyncedActivity":
+        """Require either a type or parts, and parts that follow each other."""
+        if (self.activity_type is None) == (self.parts is None):
+            raise ValueError("send either activity_type or parts")
+        if self.parts is None:
+            if self.climbs:
+                raise ValueError("send climbs only with parts")
+            return self
+        if self.distance_meters is not None or self.floors_climbed is not None:
+            raise ValueError("the server measures a workout with parts")
+        if any(part.end < part.start for part in self.parts) or any(
+            b.start < a.end for a, b in pairwise(self.parts)
+        ):
+            raise ValueError("parts must be in time order and not overlap")
+        return self
 
     @model_validator(mode="after")
     def check_route(self) -> "SyncedActivity":
         """Require one source of distance and points in the order recorded."""
-        if (self.route is None) == (self.distance_meters is None):
+        if self.parts is None and (self.route is None) == (
+            self.distance_meters is None
+        ):
             raise ValueError("send either route or distance_meters")
         if self.route and any(b[2] < a[2] for a, b in pairwise(self.route)):
             raise ValueError("route points must be in time order")
@@ -171,13 +242,17 @@ class ActivityRecord(BaseModel):
     xp_earned: int
     occurred_at: AwareDatetime
     floors_climbed: int | None = Field(description="Null except for stairs.")
+    parts: list[MeasuredPart] | None = Field(
+        description="Null for a workout of one type."
+    )
 
 
 class ActivityRouteResponse(BaseModel):
     """Recorded route of an activity, for replaying it."""
 
-    points: list[RoutePoint]
+    points: list[RoutePoint] = Field(description="Empty without a GPS signal.")
     pauses: list[float] = Field(description="Seconds since the start, as in points.")
+    climbs: list[Climb] = Field(description="Stairs and lifts.")
 
 
 class GoalType(StrEnum):

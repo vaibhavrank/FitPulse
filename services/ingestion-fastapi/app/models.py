@@ -216,6 +216,24 @@ class ActivityRoute(Base):
     )
 
 
+class ActivityParts(Base):
+    """Activities within one workout, and the heights of its stairs and lifts."""
+
+    __tablename__ = "activity_parts"
+    __table_args__ = {"schema": "ingestion"}
+
+    activity_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("ingestion.raw_activities.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    parts: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"), nullable=False
+    )
+    climbs: Mapped[list[dict[str, Any]]] = mapped_column(
+        JSON().with_variant(JSONB(), "postgresql"), nullable=False
+    )
+
+
 class OutboxEvent(Base):
     """Transactional outbox row awaiting or confirming Kafka publication."""
 

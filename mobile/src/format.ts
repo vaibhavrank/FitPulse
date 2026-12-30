@@ -8,6 +8,13 @@ export function formatDuration(totalSeconds: number): string {
 
 export const formatDistance = (meters: number) => `${(meters / 1000).toFixed(2)} km`;
 
+/** "↑ 24 m ↓ 9 m", without changes too small to mean something. */
+export const formatRise = (up: number, down: number) =>
+  [
+    ...(up >= 3 ? [`↑ ${Math.round(up)} m`] : []),
+    ...(down >= 3 ? [`↓ ${Math.round(down)} m`] : []),
+  ].join(' ');
+
 export const formatFloors = (floors: number) => `${floors} ${floors === 1 ? 'floor' : 'floors'}`;
 
 export const formatDate = (timestamp: number) =>
