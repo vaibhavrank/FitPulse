@@ -1,11 +1,13 @@
 import type { HeightReading, SensorReading } from '../../modules/height-sensor';
 import type { Workout, WorkoutStore } from '../db/workouts';
-import { ActivityDetector } from '../detect/activity';
+import { ActivityDetector, type Moment } from '../detect/activity';
+import { type Heights, measureHeights } from '../detect/measure';
 import { type Part, toParts, withoutSlopes } from '../detect/parts';
 import { type Position, SpeedMeter } from '../detect/speed';
 import { type MotionSample, StepMeter } from '../detect/steps';
 import { type Climb, withoutHills } from '../height/climbs';
 import { ClimbTracker } from '../height/climbTracker';
+import { HeightSmoother } from '../height/pressure';
 import { FloorCounter } from '../stairs/floorCounter';
 
 /** The part of the Android module that is used here, so that tests can supply a phone. */
@@ -15,6 +17,7 @@ export interface Sensor {
 }
 
 const MOMENT_MS = 1000;
+const HEIGHT_GAP_MS = 10_000;
 
 /**
  * Records movement, stairs and lifts of the workout in progress. It belongs to no screen,
@@ -28,6 +31,9 @@ export class WorkoutSensor {
   private floors = new FloorCounter();
   private steps = new StepMeter();
   private speed = new SpeedMeter();
+  private smoother = new HeightSmoother(HEIGHT_GAP_MS);
+  private height: number | null = null;
+  private moments: Moment[] = [];
   private detector = new ActivityDetector();
   private lastMoment = -Infinity;
   private readonly listeners = new Set<() => void>();
@@ -52,7 +58,8 @@ export class WorkoutSensor {
     const isRunning = workout !== null && !this.store.isPaused(workout.event_id);
     if (workout?.event_id !== this.workout?.event_id) {
       this.stop();
-      this.detector = new ActivityDetector(workout ? this.store.moments(workout.event_id) : []);
+      this.moments = workout ? this.store.moments(workout.event_id) : [];
+      this.detector = new ActivityDetector(this.moments);
     }
     this.workout = workout;
     if (!isRunning) return this.stop();
@@ -62,6 +69,8 @@ export class WorkoutSensor {
     this.floors = new FloorCounter();
     this.steps = new StepMeter();
     this.speed = new SpeedMeter();
+    this.smoother = new HeightSmoother(HEIGHT_GAP_MS);
+    this.height = null;
     this.lastMoment = -Infinity;
     this.subscription = this.sensor.addListener('reading', (reading) => this.read(reading));
   }
@@ -81,10 +90,15 @@ export class WorkoutSensor {
     return () => void this.listeners.delete(listener);
   }
 
-  /** The activities so far, with the stairs and lifts that are no slopes. */
-  parts(eventId: string): Part[] {
+  /** The activities so far, with the stairs and lifts that are no slopes, and their heights. */
+  parts(eventId: string): (Part & Heights)[] {
     if (this.workout?.event_id !== eventId) return [];
-    return toParts(this.detector.read(), this.climbsOf(eventId));
+    const climbs = this.climbsOf(eventId);
+    const pauses = this.store.pauses(this.workout);
+    return toParts(this.detector.read(), climbs).map((part) => ({
+      ...part,
+      ...measureHeights(part, this.moments, climbs, pauses),
+    }));
   }
 
   /** Stairs and lifts so far. */
@@ -106,6 +120,7 @@ export class WorkoutSensor {
   }
 
   private measureHeight(workout: Workout, reading: HeightReading): boolean {
+    this.height = this.smoother.add(reading).height;
     const update = this.climbs.add(reading);
     if (update) this.store.addClimb(workout.event_id, update);
     const floors = workout.activity_type === 'STAIRS' ? this.floors.add(reading) : 0;
@@ -121,9 +136,12 @@ export class WorkoutSensor {
     const motion = this.steps.read();
     if (!motion) return false;
     this.lastMoment = time;
-    const moment = { ...motion, speed: this.speed.read(time) };
+    const moment = { ...motion, speed: this.speed.read(time), height: this.height };
     const saved = this.store.addMoment(workout.event_id, moment, time);
-    if (saved) this.detector.add(saved);
+    if (saved) {
+      this.moments.push(saved);
+      this.detector.add(saved);
+    }
     return saved !== null;
   }
 }

@@ -1,7 +1,5 @@
-import { distanceBetween, isPauseBetween } from '../geo';
 import type { Climb } from '../height/climbs';
 import type { ClimbKind } from '../height/climbTracker';
-import type { RoutePoint } from '../types';
 import { GAP_SECONDS, type GroundKind } from './activity';
 
 export type PartKind = GroundKind | ClimbKind;
@@ -22,6 +20,13 @@ export const PART_LABELS: Record<PartKind, string> = {
   stairs: 'Stairs',
   lift: 'Lift',
 };
+
+/** "Walk, stairs, run": what a workout had in it, in the order it began. */
+export function titleOf(parts: Part[]): string {
+  const kinds = [...new Set(parts.map(({ kind }) => kind))].filter((kind) => kind !== 'still');
+  const title = kinds.map((kind) => PART_LABELS[kind].toLowerCase()).join(', ');
+  return title ? title[0].toUpperCase() + title.slice(1) : 'Activity';
+}
 
 /** Dark enough for white text and for lines on the light map. */
 export const PART_COLORS: Record<PartKind, string> = {
@@ -115,7 +120,7 @@ function joinStops(parts: (Part & { kind: GroundKind })[]): Part[] {
   return joined;
 }
 
-const isClimb = (kind: PartKind) => kind === 'stairs' || kind === 'lift';
+export const isClimb = (kind: PartKind) => kind === 'stairs' || kind === 'lift';
 
 function joinSlivers(parts: Part[]): Part[] {
   const joined: Part[] = [];
@@ -129,27 +134,4 @@ function joinSlivers(parts: Part[]): Part[] {
     else joined.push(part);
   });
   return joined;
-}
-
-/** Metres per second that nobody exceeds, so that GPS jumps do not count. */
-const FASTEST: Record<PartKind, number> = {
-  still: 0, walk: 4, run: 10, cycle: 25, vehicle: 70, stairs: 0, lift: 0,
-};
-
-/** Metres covered in one part. */
-export function partDistance({ kind, from, to }: Part, route: RoutePoint[], pauses: number[]): number {
-  let total = 0;
-  let reached: RoutePoint | undefined;
-  for (const point of route) {
-    if (point[2] < from) continue;
-    if (point[2] > to) break;
-    if (reached) {
-      const step = distanceBetween(reached, point);
-      const isBreak = isPauseBetween(reached, point, pauses);
-      if (!isBreak && step > FASTEST[kind] * (point[2] - reached[2])) continue;
-      if (!isBreak) total += step;
-    }
-    reached = point;
-  }
-  return total;
 }

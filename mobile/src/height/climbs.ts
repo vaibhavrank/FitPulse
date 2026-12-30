@@ -31,25 +31,32 @@ export function levelAt(known: [number, number][], seconds: number): number {
   return from[1] + ((to[1] - from[1]) * (seconds - from[0])) / (to[0] - from[0]);
 }
 
+/** Metres up and down in a list of heights. Smaller turns are wobbles, which would add up. */
+export function rises(heights: number[], least: number): { up: number; down: number } {
+  const sum = { up: 0, down: 0 };
+  let turn = heights[0];
+  let way = 0;
+  for (const height of heights) {
+    const move = height - turn;
+    if (Math.sign(move) !== way && Math.abs(move) <= least) continue;
+    way = Math.sign(move);
+    turn = height;
+    if (move > 0) sum.up += move;
+    else sum.down -= move;
+  }
+  return sum;
+}
+
 /** Metres up and down by stairs, and by lift in either direction. */
 export function totals(climbs: Climb[]) {
   const sum = { up: 0, down: 0, lift: 0 };
   for (const { kind, points } of climbs) {
-    // Small wobbles would add up, so only turns of more than a metre count.
-    let turn = points[0][1];
-    const moves: number[] = [];
-    for (const [, metres] of points.slice(1)) {
-      const move = metres - turn;
-      const last = moves.at(-1) ?? 0;
-      if (last !== 0 && Math.sign(move) === Math.sign(last)) moves[moves.length - 1] += move;
-      else if (Math.abs(move) > 1) moves.push(move);
-      else continue;
-      turn = metres;
-    }
-    for (const move of moves) {
-      if (kind === 'lift') sum.lift += Math.abs(move);
-      else if (move > 0) sum.up += move;
-      else sum.down -= move;
+    const { up, down } = rises(points.map(([, metres]) => metres), 1);
+    if (kind === 'lift') {
+      sum.lift += up + down;
+    } else {
+      sum.up += up;
+      sum.down += down;
     }
   }
   return sum;

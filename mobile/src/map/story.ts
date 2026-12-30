@@ -15,15 +15,20 @@ const IN_ONE_PLACE: PartKind[] = ['still', 'stairs', 'lift'];
 /** Less than this is noise, and not worth telling. */
 const HILL_METERS = 5;
 
+/** Such as "4 floors up", or both ways when the user turned round on the stairs. */
+export const describeFloors = (up: number, down: number): string[] =>
+  [[up, 'up'] as const, [down, 'down'] as const]
+    .filter(([height]) => toFloors(height) > 0)
+    .map(([height, way]) => `${formatFloors(toFloors(height))} ${way}`);
+
 /** From when to when, and how far or how high: "02:10 – 04:15 · 0.35 km". */
 export function describePart(part: ReplayedPart, climbs: Climb[]): string {
   const { kind, from, to, metres = 0, up = 0, down = 0 } = part;
   const details = [`${formatDuration(from)} – ${formatDuration(to)}`];
   if (kind === 'stairs' || kind === 'lift') {
-    const height = risen(part, climbs);
-    const floors = Math.abs(toFloors(height));
-    if (floors > 0) details.push(`${formatFloors(floors)} ${height > 0 ? 'up' : 'down'}`);
-    return details.join(' · ');
+    // Workouts from before version 0.9.0 have only their climbs.
+    const height = up + down > 0 ? 0 : risen(part, climbs);
+    return [...details, ...describeFloors(up || height, down || -height)].join(' · ');
   }
   if (!IN_ONE_PLACE.includes(kind) && metres > 0) details.push(formatDistance(metres));
   if (up >= HILL_METERS) details.push(`${Math.round(up)} m up`);

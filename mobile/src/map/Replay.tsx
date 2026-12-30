@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { BackHandler, Pressable, ScrollView, type ScrollViewInstance, StyleSheet, Text, View } from 'react-native';
 
 import { Button, Stat, styles } from '../components/ui';
+import { type MeasuredPart, measureDistance } from '../detect/measure';
 import { PART_COLORS, PART_LABELS } from '../detect/parts';
 import { formatDistance, formatDuration } from '../format';
 import { distancesAlong } from '../geo';
@@ -10,7 +11,7 @@ import { colors } from '../theme';
 import type { ActivityType, RoutePoint } from '../types';
 import { controls } from './MapControls';
 import type { ReplayControl, ReplayProgress } from './RouteMap';
-import { describePart, partIndexAt, type ReplayedPart } from './story';
+import { describePart, partIndexAt } from './story';
 
 const SPEEDS = [1, 2, 0.5];
 const START: ReplayProgress = { part: 0, seconds: 0, ended: false };
@@ -21,7 +22,7 @@ export interface ReplayedWorkout {
   route: RoutePoint[];
   pauses: number[];
   climbs: Climb[];
-  parts: ReplayedPart[];
+  parts: MeasuredPart[];
   /** Length of the whole workout, which can go on after the last GPS point. */
   seconds: number;
 }
@@ -80,7 +81,13 @@ interface PanelProps {
 export function ReplayPanel({ replay, workout, stat, onClose }: PanelProps) {
   const { control, progress, ranges, setPlaying, nextSpeed, seekTo } = replay;
   const { type, route, pauses, climbs, parts, seconds } = workout;
-  const distances = useMemo(() => distancesAlong(route, type, pauses), [route, type, pauses]);
+  const distances = useMemo(
+    () =>
+      type === 'MIXED'
+        ? measureDistance(parts, route, pauses).along
+        : distancesAlong(route, type, pauses),
+    [route, type, pauses, parts],
+  );
   const reached = progress.ended
     ? route.length - 1
     : route.findLastIndex((point) => point[2] <= progress.seconds);
@@ -151,7 +158,7 @@ export function ReplayPanel({ replay, workout, stat, onClose }: PanelProps) {
 const justInside = ([from, to]: [number, number]) => Math.min(to, from + 0.002);
 
 /** What the user was doing at this moment, from when to when. */
-function PartNow({ part, climbs }: { part: ReplayedPart | undefined; climbs: Climb[] }) {
+function PartNow({ part, climbs }: { part: MeasuredPart | undefined; climbs: Climb[] }) {
   if (!part) return <Text style={styles.heading}>Start</Text>;
   return (
     <View style={own.now} accessibilityLiveRegion="polite">
@@ -163,7 +170,7 @@ function PartNow({ part, climbs }: { part: ReplayedPart | undefined; climbs: Cli
 }
 
 interface ChipsProps {
-  parts: ReplayedPart[];
+  parts: MeasuredPart[];
   now: number;
   onChoose: (index: number) => void;
 }

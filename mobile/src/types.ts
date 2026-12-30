@@ -1,7 +1,11 @@
-export const ACTIVITY_TYPES = ['RUN', 'WALK', 'CYCLING', 'HIIT', 'STAIRS'] as const;
-export type ActivityType = (typeof ACTIVITY_TYPES)[number];
+/**
+ * MIXED holds any activities, which the app tells apart by itself. The server knows such a
+ * workout by its parts. Workouts from before that have one of the other types.
+ */
+export type ActivityType = 'MIXED' | 'RUN' | 'WALK' | 'CYCLING' | 'HIIT' | 'STAIRS';
 
 export const ACTIVITY_LABELS: Record<ActivityType, string> = {
+  MIXED: 'Activity',
   RUN: 'Run',
   WALK: 'Walk',
   CYCLING: 'Cycle',

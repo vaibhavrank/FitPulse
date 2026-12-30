@@ -1,10 +1,26 @@
+import type { PartKind } from '../detect/parts';
+import type { Climb } from '../height/climbs';
 import type { ActivityType, RoutePoint, Squad, User } from '../types';
 import { ApiClient, ApiError, type Tokens } from './client';
+
+/** One activity within a workout, in seconds since its start. */
+export interface SentPart {
+  kind: PartKind;
+  start: number;
+  end: number;
+  climbed_meters: number;
+  descended_meters: number;
+}
+
+export interface ServerPart extends SentPart {
+  distance_meters: number;
+}
 
 export interface SyncItem {
   event_id: string;
   squad_id: string;
-  activity_type: ActivityType;
+  /** Left out for a workout with parts. */
+  activity_type?: ActivityType;
   duration_seconds: number;
   occurred_at: string;
   route?: RoutePoint[];
@@ -12,6 +28,8 @@ export interface SyncItem {
   pauses?: number[];
   distance_meters?: number;
   floors_climbed?: number;
+  parts?: SentPart[];
+  climbs?: Climb[];
 }
 
 export interface SyncResult {
@@ -32,6 +50,8 @@ export interface ActivityRecord {
   xp_earned: number;
   occurred_at: string;
   floors_climbed: number | null;
+  /** Null for a workout of one type. */
+  parts?: ServerPart[] | null;
 }
 
 export interface Leaderboard {
@@ -165,9 +185,9 @@ export class FitPulseApi {
   /** The user's latest activities, from any phone and any earlier install. */
   activities = () => this.get<ActivityRecord[]>('/activities');
 
-  /** The GPS route of one of the user's own finished workouts. */
+  /** The GPS route, stairs and lifts of one of the user's own finished workouts. */
   route = (eventId: string) =>
-    this.get<{ points: RoutePoint[]; pauses: number[] }>(`/activities/${eventId}/route`);
+    this.get<{ points: RoutePoint[]; pauses: number[]; climbs?: Climb[] }>(`/activities/${eventId}/route`);
 
   async sync(activities: SyncItem[]): Promise<SyncResult[]> {
     const response = await this.client.request<{ results: SyncResult[] }>(

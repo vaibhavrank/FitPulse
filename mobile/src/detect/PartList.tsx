@@ -1,14 +1,21 @@
 import { StyleSheet, Text, View } from 'react-native';
 
-import type { MeasuredPart } from '../db/workouts';
-import { formatDistance, formatDuration } from '../format';
+import { formatDistance, formatDuration, formatRise } from '../format';
 import { colors } from '../theme';
-import { PART_COLORS, PART_LABELS, type PartKind } from './parts';
+import { describeFloors } from '../map/story';
+import type { MeasuredPart } from './measure';
+import { isClimb, PART_COLORS, PART_LABELS } from './parts';
 
 /** During a workout only the latest are shown, because a long list would cover the map. */
 const SHOWN = 4;
-/** In these, a distance by GPS means nothing. */
-const IN_ONE_PLACE: PartKind[] = ['still', 'stairs', 'lift'];
+
+/** "4 floors up · 00:40" or "0.35 km · ↑ 8 m · 04:10". */
+function summarize({ kind, from, to, metres, up, down }: MeasuredPart): string {
+  const details = isClimb(kind)
+    ? describeFloors(up, down)
+    : [metres > 0 ? formatDistance(metres) : '', formatRise(up, down)];
+  return [...details, formatDuration(to - from)].filter(Boolean).join(' · ');
+}
 
 interface Props {
   parts: MeasuredPart[];
@@ -23,10 +30,9 @@ export function PartList({ parts, isLive = false }: Props) {
   return (
     <View style={own.list}>
       {hidden > 0 && <Text style={own.detail}>{hidden} earlier</Text>}
-      {parts.slice(hidden).map(({ kind, from, to, metres }, i, shown) => {
+      {parts.slice(hidden).map((part, i, shown) => {
         const isNow = isLive && i === shown.length - 1;
-        const time = formatDuration(to - from);
-        const isPlace = IN_ONE_PLACE.includes(kind) || metres === 0;
+        const { kind, from } = part;
         return (
           <View key={from} style={own.part}>
             <View style={[own.dot, { backgroundColor: PART_COLORS[kind] }]} />
@@ -34,9 +40,7 @@ export function PartList({ parts, isLive = false }: Props) {
               {PART_LABELS[kind]}
               {isNow && ' now'}
             </Text>
-            <Text style={own.detail}>
-              {isPlace ? time : `${formatDistance(metres)} · ${time}`}
-            </Text>
+            <Text style={own.detail}>{summarize(part)}</Text>
           </View>
         );
       })}

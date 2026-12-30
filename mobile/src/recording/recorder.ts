@@ -4,7 +4,7 @@ import { PermissionsAndroid } from 'react-native';
 
 import { workouts } from '../db';
 import type { Workout } from '../db/workouts';
-import { partDistance } from '../detect/parts';
+import { measureDistance } from '../detect/measure';
 import { routeDistance } from '../geo';
 import { type ActivityType, usesGps } from '../types';
 import { LOCATION_TASK } from './locationTask';
@@ -63,14 +63,14 @@ export async function finishWorkout(workout: Workout) {
   const seconds = interrupted
     ? (route.at(-1)?.[2] ?? 1)
     : workouts.elapsed(workout, Date.now());
-  const distance = routeDistance(route, workout.activity_type, workouts.pauses(workout));
   const parts = sensing.parts(workout.event_id);
   const pauses = workouts.pauses(workout);
+  const { metres, total } = measureDistance(parts, route, pauses);
+  const distance =
+    workout.activity_type === 'MIXED' ? total : routeDistance(route, workout.activity_type, pauses);
+  // Before the workout is ready to be sent, because it is sent with its parts.
+  workouts.saveParts(workout.event_id, parts.map((part, i) => ({ ...part, metres: metres[i] })));
   workouts.finish(workout.event_id, seconds, distance);
-  workouts.saveParts(
-    workout.event_id,
-    parts.map((part) => ({ ...part, metres: partDistance(part, route, pauses) })),
-  );
   sensing.update();
 }
 

@@ -14,14 +14,14 @@ export async function shareMovement(workout: Workout) {
   file.create({ overwrite: true });
   file.write(
     JSON.stringify({
-      version: 1,
+      version: 2,
       chosen: activity_type,
       parts: workouts.parts(event_id),
       climbs: workouts.climbs(event_id),
-      columns: ['seconds', 'cadence', 'shake', 'speed'],
+      columns: ['seconds', 'cadence', 'shake', 'speed', 'height'],
       moments: workouts
         .moments(event_id)
-        .map(({ seconds, cadence, shake, speed }) => [seconds, cadence, shake, speed]),
+        .map(({ seconds, cadence, shake, speed, height }) => [seconds, cadence, shake, speed, height]),
     }),
   );
   await Sharing.shareAsync(file.uri, { mimeType: 'application/json', dialogTitle: 'Share movement data' });

@@ -35,6 +35,21 @@
 - `pauses` is optional and lists when the user paused, such as `[150]`, in the seconds of the route. These leave out paused time, as does `duration_seconds`. The way between the last point before a pause and the first one after it does not count. A loop that includes a pause claims areas only if the user resumed within 25 m of where they had paused.
 - A workout without GPS sends `distance_meters` instead of `route`.
 - A `STAIRS` workout sends `distance_meters: 0` and `floors_climbed`, which no other type may send. The server gives 5 XP a floor and refuses more than one floor every 3 seconds. Floors are not part of the event: `xp_earned / 5` gives them back.
+- A workout with several activities sends `parts` instead of `activity_type`, and optionally `climbs`:
+
+  ```json
+  {"parts": [
+     {"kind": "walk", "start": 0, "end": 200, "climbed_meters": 0, "descended_meters": 4.5},
+     {"kind": "stairs", "start": 200, "end": 240, "climbed_meters": 12.8, "descended_meters": 0},
+     {"kind": "cycle", "start": 240, "end": 340, "climbed_meters": 0, "descended_meters": 0}],
+   "climbs": [{"kind": "stairs", "points": [[200, 0], [220, 6.4], [240, 12.8]]}]}
+  ```
+
+  - `kind` is `still`, `walk`, `run`, `cycle`, `vehicle`, `stairs` or `lift`. Times are in the seconds of the route. A climb's points are `[seconds, height in meters]`.
+  - The server measures the distance of each part from the route. Way between parts counts as walked, and way in a vehicle does not count.
+  - Walking and running earn 1 XP for every 10 m, cycling 1 XP for every 30 m and stairs 5 XP for every floor climbed. Standing still, lifts and vehicles earn nothing.
+  - For claiming areas, a ride in a vehicle is treated like a pause.
+  - The event has the `activity_type` that took longest of `WALK`, `RUN` and `CYCLING`, with the distance and XP of the whole workout.
 - `event_id` is required. Sending a batch again is safe.
 - The answer is `200` with one result per workout, in the order sent. `accepted` includes repeats. `rejected` gives a `reason`: `invalid`, `not_a_member` or `event_id_conflict`. One rejected workout does not affect the others.
 - On any other status, the client keeps the whole batch and sends it again later.

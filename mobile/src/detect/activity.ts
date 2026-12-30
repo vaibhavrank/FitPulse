@@ -20,6 +20,8 @@ export interface Moment {
   shake: number;
   /** In m/s, or null while GPS says nothing. */
   speed: number | null;
+  /** Metres by air pressure. Only differences mean something. Null without that sensor. */
+  height: number | null;
 }
 
 interface Profile {

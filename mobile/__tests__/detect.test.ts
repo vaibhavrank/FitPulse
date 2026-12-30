@@ -1,6 +1,7 @@
 import type { SensorReading } from '../modules/height-sensor';
 import { WorkoutStore } from '../src/db/workouts';
-import { climbsIn, partDistance, toParts, withoutSlopes } from '../src/detect/parts';
+import { climbsIn, type Part, toParts, withoutSlopes } from '../src/detect/parts';
+import { measureDistance, measureHeights } from '../src/detect/measure';
 import { SpeedMeter } from '../src/detect/speed';
 import { StepMeter } from '../src/detect/steps';
 import type { Climb } from '../src/height/climbs';
@@ -135,10 +136,10 @@ test('counts floors only in a stair climb, and stops when the workout ends', () 
 
 test('parts stay when the workout is sent, and movement goes after some time', () => {
   const { store } = startWorkout();
-  store.addMoment('a', { cadence: 111.6, shake: 3.14159, speed: null }, START + 5000);
-  expect(store.moments('a')).toEqual([{ seconds: 5, cadence: 112, shake: 3.14, speed: null }]);
+  store.addMoment('a', { cadence: 111.6, shake: 3.14159, speed: null, height: 2.004 }, START + 5000);
+  expect(store.moments('a')).toEqual([{ seconds: 5, cadence: 112, shake: 3.14, speed: null, height: 2 }]);
   store.finish('a', 60, 70);
-  const parts = [{ kind: 'walk' as const, from: 5, to: 60, metres: 70 }];
+  const parts = [{ kind: 'walk' as const, from: 5, to: 60, metres: 70, up: 6, down: 2 }];
   store.saveParts('a', parts);
   store.markSynced('a', 70, 7);
   expect(store.parts('a')).toEqual(parts);
@@ -168,9 +169,40 @@ test('measures a part without GPS jumps, pauses and other parts', () => {
     [77, 28 + metres / 111_195, seconds];
   const route = [at(0, 0), at(10, 14), at(13, 500), at(20, 28), at(30, 42), at(40, 90)];
   const walk = { kind: 'walk' as const, from: 0, to: 30 };
-  expect(partDistance(walk, route, [])).toBeCloseTo(42, 0);
-  expect(partDistance(walk, route, [20])).toBeCloseTo(28, 0);
-  expect(partDistance({ ...walk, kind: 'stairs' }, route, [])).toBe(0);
+  const metres = (part: Part, pauses: number[] = []) =>
+    measureDistance([part], route, pauses).metres[0];
+  expect(metres(walk)).toBeCloseTo(42, 0);
+  expect(metres(walk, [20])).toBeCloseTo(28, 0);
+  expect(metres({ ...walk, kind: 'stairs' })).toBe(0);
+});
+
+test('a ride counts at its own speed, and a vehicle does not count for the whole', () => {
+  const at = (seconds: number, metres: number): [number, number, number] =>
+    [77, 28 + metres / 111_195, seconds];
+  const route = [at(0, 0), at(10, 14), at(20, 94), at(30, 294)];
+  const { metres, along, total } = measureDistance(
+    [
+      { kind: 'walk', from: 0, to: 10 },
+      { kind: 'cycle', from: 10, to: 20 },
+      { kind: 'vehicle', from: 20, to: 30 },
+    ],
+    route,
+    [],
+  );
+  expect(metres.map(Math.round)).toEqual([14, 80, 200]);
+  expect(along.map(Math.round)).toEqual([0, 14, 94, 94]);
+  expect(Math.round(total)).toBe(94);
+});
+
+test('hills count in a walk, but not noise or a change during a pause', () => {
+  const moments = [0, 0.8, 0.1, 3, 6, 5.5, 2, 9].map((height, i) => ({
+    seconds: i * 10, cadence: 110, shake: 3, speed: 1.4, height,
+  }));
+  const walk = { kind: 'walk' as const, from: 0, to: 70 };
+  expect(measureHeights(walk, moments, [], [65])).toEqual({ up: 6, down: 4 });
+  const climbs: Climb[] = [{ kind: 'stairs', points: [[20, 0], [60, 6.4]] }];
+  expect(measureHeights({ kind: 'stairs', from: 20, to: 60 }, moments, climbs, []))
+    .toEqual({ up: 6.4, down: 0 });
 });
 
 test('the rhythm of steps does not depend on how often the phone measures', () => {

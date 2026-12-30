@@ -5,10 +5,11 @@ import { Button, Choices, ErrorText, Stat, styles } from '../components/ui';
 import { WorkoutButtons } from '../components/WorkoutButtons';
 import { workouts } from '../db';
 import type { Workout } from '../db/workouts';
-import { formatDistance, formatDuration } from '../format';
+import { formatDistance, formatDuration, formatRise } from '../format';
 import { routeDistance } from '../geo';
 import { PartList } from '../detect/PartList';
-import { partDistance } from '../detect/parts';
+import { measureDistance } from '../detect/measure';
+import { PART_LABELS } from '../detect/parts';
 import { useParts } from '../detect/useParts';
 import { ClimbStats } from '../height/ClimbStats';
 import { withoutHills } from '../height/climbs';
@@ -25,12 +26,12 @@ import {
   resumeWorkout,
   startWorkout,
 } from '../recording/recorder';
+import { sensing } from '../recording/sensing';
 import { workoutSaved } from '../services';
 import { ClimbDrawing } from '../stairs/ClimbDrawing';
 import { STAIR_GOAL, StairClimb } from '../stairs/StairClimb';
 import {
   ACTIVITY_LABELS,
-  ACTIVITY_TYPES,
   type ActivityType,
   type RoutePoint,
   usesGps,
@@ -38,19 +39,15 @@ import {
 import { useAction } from '../useAction';
 import type { Squads } from '../useSquads';
 
-const GPS_HINT =
-  'Your route is recorded with GPS, also when the screen is off or you are offline.';
 const GOALS = ['0', '10', '20', '40', '80'];
 
-const CLIMB_HINT = `${GPS_HINT} The app finds walking, running, cycling, stairs and lifts by itself and shows each part. XP still goes by the activity you choose here.`;
-
-const HINTS: Record<ActivityType, string> = {
-  RUN: CLIMB_HINT,
-  WALK: CLIMB_HINT,
-  CYCLING: CLIMB_HINT,
-  HIIT: 'HIIT earns XP by time, so your location is not used.',
-  STAIRS: 'Each floor you climb earns 5 XP. Lifts are shown but earn nothing. Your location is not used.',
-};
+const HINT =
+  'Just start and go. FitPulse finds out by itself when you walk, run, cycle, climb stairs or ' +
+  'take a lift, and records the distance and height of each part. It goes on with the screen ' +
+  'off and without a connection.';
+const XP_HINT =
+  'You earn 1 XP for every 10 m on foot, 1 XP for every 30 m by bike and 5 XP for every floor ' +
+  'you climb. Lifts and vehicles earn nothing.';
 
 interface Props {
   userId: string;
@@ -87,10 +84,16 @@ interface NewWorkoutProps {
 }
 
 function NewWorkout({ userId, squads, onStarted, onNeedsSquad }: NewWorkoutProps) {
-  const [type, setType] = useState<ActivityType>('RUN');
+  // Without this sensor the app cannot see stairs, so the user counts the floors.
+  const [countsByHand] = useState(() => !sensing.hasPressure());
   const [goal, setGoal] = useState(() => String(workouts.getSetting<number>(STAIR_GOAL) ?? 0));
   const { busy, error, run } = useAction();
   const squad = squads.selected;
+  const start = (type: ActivityType, squadId: string) =>
+    run(async () => {
+      await startWorkout(type, squadId, userId);
+      onStarted();
+    });
 
   if (!squad) {
     return (
@@ -103,22 +106,33 @@ function NewWorkout({ userId, squads, onStarted, onNeedsSquad }: NewWorkoutProps
   }
   return (
     <ScrollView contentContainerStyle={styles.screen}>
-      <Text style={styles.title}>New workout</Text>
-      <Text style={styles.heading}>Activity</Text>
-      <Choices
-        options={ACTIVITY_TYPES.map((value) => ({ value, label: ACTIVITY_LABELS[value] }))}
-        value={type}
-        onChange={setType}
-      />
+      <Text style={styles.title}>New activity</Text>
+      <Text style={styles.text}>{HINT}</Text>
       <Text style={styles.heading}>Squad</Text>
       <Choices
         options={squads.squads.map(({ id, name }) => ({ value: id, label: name }))}
         value={squad.id}
         onChange={squads.select}
       />
-      {type === 'STAIRS' && (
+      <Text style={styles.muted}>{XP_HINT}</Text>
+      <ErrorText>{error}</ErrorText>
+      <Button title="Start" busy={busy} onPress={() => start('MIXED', squad.id)} />
+      <Text style={styles.heading}>In one place</Text>
+      <Text style={styles.muted}>
+        HIIT cannot be detected yet. It earns 10 XP a minute, without your location.
+      </Text>
+      <Button
+        kind="secondary"
+        title="Start HIIT"
+        disabled={busy}
+        onPress={() => start('HIIT', squad.id)}
+      />
+      {countsByHand && (
         <>
-          <Text style={styles.heading}>Goal in floors</Text>
+          <Text style={styles.muted}>
+            This phone has no air pressure sensor, so stairs are not detected. In a stair climb you
+            tap at each floor. Goal in floors:
+          </Text>
           <Choices
             options={GOALS.map((value) => ({ value, label: value === '0' ? 'None' : value }))}
             value={goal}
@@ -127,20 +141,14 @@ function NewWorkout({ userId, squads, onStarted, onNeedsSquad }: NewWorkoutProps
               workouts.setSetting(STAIR_GOAL, Number(value));
             }}
           />
+          <Button
+            kind="secondary"
+            title="Start stair climb"
+            disabled={busy}
+            onPress={() => start('STAIRS', squad.id)}
+          />
         </>
       )}
-      <Text style={styles.muted}>{HINTS[type]}</Text>
-      <ErrorText>{error}</ErrorText>
-      <Button
-        title="Start"
-        busy={busy}
-        onPress={() =>
-          run(async () => {
-            await startWorkout(type, squad.id, userId);
-            onStarted();
-          })
-        }
-      />
     </ScrollView>
   );
 }
@@ -183,10 +191,13 @@ function ActiveWorkout({ workout, onEnded }: ActiveWorkoutProps) {
   const { climbs, available } = useClimbs(workout);
   const parts = useParts(workout);
   const pauses = useMemo(() => workouts.pauses(workout), [workout, paused]);
-  const measured = useMemo(
-    () => parts.map((part) => ({ ...part, metres: partDistance(part, route, pauses) })),
-    [parts, route, pauses],
-  );
+  const isMixed = workout.activity_type === 'MIXED';
+  const { measured, total } = useMemo(() => {
+    const { metres, total } = measureDistance(parts, route, pauses);
+    return { measured: parts.map((part, i) => ({ ...part, metres: metres[i] })), total };
+  }, [parts, route, pauses]);
+  const up = parts.reduce((sum, part) => sum + part.up, 0);
+  const down = parts.reduce((sum, part) => sum + part.down, 0);
 
   function confirmDiscard() {
     Alert.alert('Discard this workout?', 'It cannot be recovered.', [
@@ -245,7 +256,8 @@ function ActiveWorkout({ workout, onEnded }: ActiveWorkoutProps) {
       />
     );
   }
-  const distance = routeDistance(route, workout.activity_type, pauses);
+  const distance = isMixed ? total : routeDistance(route, workout.activity_type, pauses);
+  const current = parts.at(-1);
   return (
     <View style={styles.grow}>
       {gps ? (
@@ -267,18 +279,21 @@ function ActiveWorkout({ workout, onEnded }: ActiveWorkoutProps) {
       {replay.isOpen ? (
         <ReplayPanel
           replay={replay}
-          workout={{ type: workout.activity_type, route, pauses, climbs, parts, seconds }}
+          workout={{ type: workout.activity_type, route, pauses, climbs, parts: measured, seconds }}
           onClose={replay.close}
         />
       ) : (
         <View style={controls.sheet}>
           <Text style={styles.heading}>
-            {ACTIVITY_LABELS[workout.activity_type]}
+            {isMixed && !paused && current
+              ? PART_LABELS[current.kind]
+              : ACTIVITY_LABELS[workout.activity_type]}
             {paused && ' · Paused'}
           </Text>
           <View style={styles.row}>
             <Stat label="Time" value={formatDuration(seconds)} />
             {gps && <Stat label="Distance" value={formatDistance(distance)} />}
+            {formatRise(up, down) !== '' && <Stat label="Height" value={formatRise(up, down)} />}
           </View>
           <PartList parts={measured} isLive={!paused} />
           <ClimbStats climbs={withoutHills(climbs, route)} />

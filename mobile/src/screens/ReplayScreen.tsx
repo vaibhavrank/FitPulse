@@ -38,16 +38,19 @@ function RouteReplay({ workout, onClose }: Props) {
   const load = () =>
     run(async () => {
       const route = workouts.points(workout.event_id);
-      const saved =
-        route.length > 0
-          ? { points: route, pauses: workouts.pauses(workout) }
-          : await api.route(workout.event_id);
+      const own = workouts.climbs(workout.event_id);
+      // Until it is sent, and on workouts without a route, everything is on the phone.
+      const isHere =
+        route.length > 0 || (own.length > 0 && (workout.distance_meters ?? 0) === 0);
+      const saved = isHere
+        ? { points: route, pauses: workouts.pauses(workout), climbs: own }
+        : await api.route(workout.event_id);
       const parts = workouts.parts(workout.event_id);
       setReplayed({
         type: workout.activity_type,
         route: saved.points,
         pauses: saved.pauses,
-        climbs: climbsIn(workouts.climbs(workout.event_id), parts),
+        climbs: own.length > 0 ? climbsIn(own, parts) : (saved.climbs ?? []),
         parts,
         seconds: workout.duration_seconds ?? 0,
       });

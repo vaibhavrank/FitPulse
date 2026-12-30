@@ -5,8 +5,9 @@ import { Button, Card, ErrorText, styles } from '../components/ui';
 import { workouts } from '../db';
 import type { Workout } from '../db/workouts';
 import { PartList } from '../detect/PartList';
+import { isClimb, titleOf } from '../detect/parts';
 import { shareMovement } from '../detect/shareMovement';
-import { formatDate, formatDistance, formatDuration, formatFloors } from '../format';
+import { formatDate, formatDistance, formatDuration, formatFloors, formatRise } from '../format';
 import { syncNow, workoutSaved } from '../services';
 import { useAppSelector } from '../store';
 import { ACTIVITY_LABELS, type User, usesGps } from '../types';
@@ -74,10 +75,19 @@ function WorkoutCard({ workout, onReplay }: { workout: Workout; onReplay: () => 
   if (workout.activity_type === 'STAIRS') {
     details.unshift(formatFloors(workout.floors_climbed ?? 0));
   }
+  const rise = formatRise(
+    parts.reduce((sum, { up }) => sum + up, 0),
+    parts.reduce((sum, { down }) => sum + down, 0),
+  );
+  if (rise) details.push(rise);
   return (
     <Card>
       <View style={styles.row}>
-        <Text style={styles.heading}>{ACTIVITY_LABELS[workout.activity_type]}</Text>
+        <Text style={[styles.heading, { flexShrink: 1 }]}>
+          {workout.activity_type === 'MIXED'
+            ? titleOf(parts)
+            : ACTIVITY_LABELS[workout.activity_type]}
+        </Text>
         <Text style={styles.heading}>{statusLabel(workout)}</Text>
       </View>
       <Text style={styles.muted}>
@@ -113,11 +123,12 @@ function WorkoutCard({ workout, onReplay }: { workout: Workout; onReplay: () => 
   );
 }
 
-/** Climbs are only on the phone that recorded them. */
-const canReplay = (workout: Workout) =>
-  workout.activity_type === 'STAIRS'
-    ? workouts.climbs(workout.event_id).length > 0
-    : usesGps(workout.activity_type) && (workout.distance_meters ?? 0) > 0;
+/** The climbs of a stair climb are only on the phone that recorded them. */
+function canReplay({ activity_type, event_id, distance_meters }: Workout): boolean {
+  if (activity_type === 'STAIRS') return workouts.climbs(event_id).length > 0;
+  if (usesGps(activity_type) && (distance_meters ?? 0) > 0) return true;
+  return activity_type === 'MIXED' && workouts.parts(event_id).some(({ kind }) => isClimb(kind));
+}
 
 function statusLabel({ status, xp_earned }: Workout): string {
   if (status === 'synced') return `+${xp_earned ?? 0} XP`;

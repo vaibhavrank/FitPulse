@@ -2,17 +2,17 @@ import { useEffect, useMemo, useRef } from 'react';
 import { View } from 'react-native';
 
 import { styles } from '../components/ui';
+import type { MeasuredPart } from '../detect/measure';
+import { PartList } from '../detect/PartList';
 import { type Climb, floorLabel, levelAt, levels } from '../height/climbs';
 import { climbReplay } from '../height/replayClock';
 import { ReplayPanel, useReplay } from '../map/Replay';
-import type { ReplayedPart } from '../map/story';
-import { PartList } from '../detect/PartList';
 import { ClimbDrawing } from './ClimbDrawing';
 
 interface Props {
   climbs: Climb[];
   /** All activities of the workout, if it had more than stairs. */
-  parts?: ReplayedPart[];
+  parts?: MeasuredPart[];
   /** Length of the whole workout. */
   seconds: number;
   onClose: () => void;
@@ -20,7 +20,7 @@ interface Props {
 
 const FRAME_MS = 40;
 
-const NO_PARTS: ReplayedPart[] = [];
+const NO_PARTS: MeasuredPart[] = [];
 
 /** Replay without a map: of a stair climb, or of a workout that GPS could not follow. */
 export function StairReplay({ climbs, parts = NO_PARTS, seconds, onClose }: Props) {
@@ -61,7 +61,7 @@ export function StairReplay({ climbs, parts = NO_PARTS, seconds, onClose }: Prop
         {climbs.length > 0 ? (
           <ClimbDrawing climbs={climbs} until={now} />
         ) : (
-          <PartList parts={parts.map((part) => ({ metres: 0, ...part }))} />
+          <PartList parts={parts} />
         )}
       </View>
       <ReplayPanel
