@@ -570,9 +570,9 @@ export function RouteMap({ route, pauses, climbs, distance, replay }: Props) {
   const [recentred, setRecentred] = useState(0);
   const start = useStart();
   const points = useMemo(() => {
-    const { path, climbs: placed, start: level } = toScene(route, pauses, climbs);
+    const { path, climbs: placed, start: level } = toScene(route, pauses, climbs, start);
     return `showRoute(${JSON.stringify(path)}, ${JSON.stringify(placed)}, ${level})`;
-  }, [route, pauses, climbs]);
+  }, [route, pauses, climbs, start]);
   return (
     <View style={styles.map}>
       <MapPage
