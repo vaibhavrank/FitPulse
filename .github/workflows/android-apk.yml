@@ -1,6 +1,7 @@
 name: Android APK
 
 # Builds the installable app. Download it from the finished run, under Artifacts.
+# It uses the servers on Render unless other addresses are entered.
 on:
   pull_request:
     paths: [mobile/**, .github/workflows/android-apk.yml]
@@ -8,10 +9,10 @@ on:
     inputs:
       api_url:
         description: Address of the ingestion service
-        default: http://localhost:8000
+        default: https://fitpulse-api-484a.onrender.com
       scoring_url:
         description: Address of the scoring service
-        default: http://localhost:8080
+        default: https://fitpulse-scoring.onrender.com
 
 permissions:
   contents: read
@@ -29,8 +30,8 @@ jobs:
       run:
         working-directory: mobile
     env:
-      EXPO_PUBLIC_API_URL: ${{ inputs.api_url || 'http://localhost:8000' }}
-      EXPO_PUBLIC_SCORING_URL: ${{ inputs.scoring_url || 'http://localhost:8080' }}
+      EXPO_PUBLIC_API_URL: ${{ inputs.api_url || 'https://fitpulse-api-484a.onrender.com' }}
+      EXPO_PUBLIC_SCORING_URL: ${{ inputs.scoring_url || 'https://fitpulse-scoring.onrender.com' }}
       NODE_ENV: production
     steps:
       - uses: actions/checkout@v7

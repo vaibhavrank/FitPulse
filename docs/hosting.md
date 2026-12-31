@@ -13,7 +13,7 @@
 
 Render creates the signing and admin keys itself. If the names are taken, it adds letters to the addresses, so copy the addresses from the dashboard.
 
-Then [build the Android app](../mobile/README.md#install-it) with these two addresses. For alerts, add the Firebase key to `fitpulse-scoring` as a secret file, and set `FIREBASE_CREDENTIALS_FILE` to its path, `/etc/secrets/<file name>`.
+Put these two addresses in [`android-apk.yml`](../.github/workflows/android-apk.yml), in both the `default` lines and `env`, then [build the Android app](../mobile/README.md#install-it). For alerts, add the Firebase key to `fitpulse-scoring` as a secret file, and set `FIREBASE_CREDENTIALS_FILE` to its path, `/etc/secrets/<file name>`.
 
 ## What is different from the local version
 

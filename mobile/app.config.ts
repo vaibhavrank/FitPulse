@@ -13,14 +13,22 @@ const pushEnabled = existsSync(googleServicesFile);
 const config: ExpoConfig = {
   name: 'FitPulse',
   slug: 'fitpulse',
-  version: '0.7.0',
+  version: '0.8.0',
   orientation: 'portrait',
   icon: './assets/icon.png',
   userInterfaceStyle: 'light',
   android: {
     package: 'com.vaibhavrank.fitpulse',
     // Increase for every release. Phones refuse to go back to a lower number.
-    versionCode: 10,
+    versionCode: 11,
+    // To read what a fitness band recorded. DATA_TYPES in src/bands/healthConnect.ts must match.
+    permissions: [
+      'android.permission.health.READ_FLOORS_CLIMBED',
+      'android.permission.health.READ_ELEVATION_GAINED',
+      'android.permission.health.READ_STEPS',
+      'android.permission.health.READ_DISTANCE',
+      'android.permission.health.READ_HEART_RATE',
+    ],
     ...(pushEnabled && { googleServicesFile }),
     adaptiveIcon: {
       backgroundColor: '#E6F4FE',
@@ -41,11 +49,14 @@ const config: ExpoConfig = {
     ],
     // Refresh tokens are encrypted with a key that a backup cannot carry.
     ['expo-secure-store', { configureAndroidBackup: true }],
+    'react-native-health-connect',
     [
       'expo-build-properties',
       // Android blocks plain http by default. Allow it only for local servers.
       {
         android: {
+          // Health Connect needs Android 8.
+          minSdkVersion: 26,
           usesCleartextTraffic: [apiUrl, scoringUrl].some((url) => url.startsWith('http://')),
         },
       },
