@@ -6,18 +6,19 @@ Records workouts with GPS, counts floors on stair climbs, shows stairs and lifts
 
 No Android tools are needed to build the app, because GitHub builds it:
 
-1. Open [Android APK](https://github.com/vaibhavrank/FitPulse/actions/workflows/android-apk.yml) on GitHub and select **Run workflow**. Keep the addresses if your phone connects by USB. For [the hosted version](../docs/hosting.md), enter its two `https` addresses, and skip step 3: the APK can be installed on the phone directly.
-2. When the run finishes, download `FitPulse` from its **Artifacts** and unzip it.
-3. Start the [backend](../README.md#run-it-locally), connect the phone with USB debugging on, and run:
+1. Open [Android APK](https://github.com/vaibhavrank/FitPulse/actions/workflows/android-apk.yml) on GitHub and select **Run workflow**. Keep the addresses to use [the hosted servers](../docs/hosting.md).
+2. When the run finishes, download `FitPulse` from its **Artifacts** on the phone, unzip it, and open `app-release.apk`. No cable is needed.
+
+To use a backend on your computer instead, enter `http://localhost:8000` and `http://localhost:8080` as the addresses, start the [backend](../README.md#run-it-locally), connect the phone with USB debugging on, and run:
 
 ```bash
 adb install -r app-release.apk
 adb reverse tcp:8000 tcp:8000 && adb reverse tcp:8080 tcp:8080
 ```
 
-Repeat the `adb reverse` commands each time you reconnect the cable. Workouts recorded without it wait on the phone.
+Repeat the `adb reverse` commands each time you reconnect the cable. Workouts recorded without it wait on the phone. Accounts on your computer and on the hosted servers are separate.
 
-`-r` updates an installed copy and keeps its workouts. Increase `versionCode` in `app.config.ts` for every release.
+Installing over an existing copy keeps its workouts. Increase `versionCode` in `app.config.ts` for every release.
 
 For alerts, first save the contents of `google-services.json` as the repository secret `GOOGLE_SERVICES_JSON`. The backend needs its own key, described in [Set up alerts](#set-up-alerts).
 
