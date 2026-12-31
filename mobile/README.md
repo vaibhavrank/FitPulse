@@ -63,6 +63,12 @@ The private key lets anyone send alerts to your users. Git ignores both files; n
 
 To see an alert, sign in, allow notifications, and complete a challenge with a target of one workout. An emulator needs a system image with Google Play.
 
+## Connect a fitness band
+
+*You > Open band data* shows floors, steps, distance and heart rate from any band whose app shares to [Health Connect](https://developer.android.com/health-and-fitness/health-connect), and explains how to turn that on. It needs Android 9 or later; before Android 14, Health Connect is a separate app. Floors appear only if the band counts them and its app shares them.
+
+Before publishing on Google Play, complete the health apps declaration in the Play Console for the five health permissions in `app.config.ts`, and link a privacy policy. Android's permission dialog has a privacy policy link that opens FitPulse.
+
 ## How it works
 
 | Path | Contents |
@@ -76,6 +82,7 @@ To see an alert, sign in, allow notifications, and complete a challenge with a t
 | `src/map/` | Routes, territories and 3D buildings, drawn by MapLibre with OpenStreetMap data from [OpenFreeMap](https://openfreemap.org). During a workout the map follows the user in 3D, and an arrow glides along the route between GPS points. A paused or finished workout can be replayed on the same map in 20 to 30 seconds; once a workout is sent, its replay needs a connection. A route is drawn offline too; the streets need a connection. The floor a user sets stays on the phone. `floorCounts.json` holds the recorded number of floors of 416,000 buildings in and around India, and `scripts/floor-counts.py` updates it. For any other building, the app asks the server what other users said, and otherwise asks the user once. |
 | `src/stairs/` | Stair climbs: counts floors from the change in air pressure, and draws and replays the way through the building. Lifts are drawn but do not count. The user can correct the count, or tap for each floor on a phone without a pressure sensor. |
 | `src/height/` | Finds stairs and lifts, up and down, during runs, walks and stair climbs. A lift is faster than anyone climbs, or goes up without any steps. `scene.ts` places them on the route, and `src/map/towers.ts` draws them as a staircase and a glass shaft. They stay on the phone and earn no XP on runs and walks. |
+| `src/bands/` | What fitness bands recorded, read from Health Connect, with a comparison to the user's last days. It stays on the phone and earns no XP. `brands.ts` holds the setup steps for each brand; others work too. |
 | `modules/height-sensor/` | Android module for air pressure and shaking. Unlike expo-sensors, it goes on with the screen off, for which it keeps the processor awake during a run or walk. |
 
 ## Test it
